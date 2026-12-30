@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-oYoBZ4xjcs+iFLJx4VpYP6sgUw2ioAgNZW/JG9XoLTQ=' 'sha256-HeSyENgXcr0rQnPdbGlHKHgN3hQRoUCXtOYtQe4tNEo=' 'sha256-PO0ZIAZ19vFXMVU0oMfbnWfbZGuXYqMZvelQo/hvgvA='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.googleusercontent.com; font-src 'self'; connect-src 'self' https://ekavuxaznjbvrzpxtslz.supabase.co wss://ekavuxaznjbvrzpxtslz.supabase.co; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-oYoBZ4xjcs+iFLJx4VpYP6sgUw2ioAgNZW/JG9XoLTQ=' 'sha256-uJOEw9AKGeRcVGDYS9SkSzclsgV9FyGv/HTIB6w8sNI=' 'sha256-PO0ZIAZ19vFXMVU0oMfbnWfbZGuXYqMZvelQo/hvgvA='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.googleusercontent.com; font-src 'self'; connect-src 'self' https://ekavuxaznjbvrzpxtslz.supabase.co wss://ekavuxaznjbvrzpxtslz.supabase.co; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-src 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script>
 /* Hotfix iOS H1: iOS/iPadOS amplía la página al enfocar un campo y, con el zoom de
@@ -7383,8 +7383,11 @@ function rachaMetaHtml(g){
    aportes a metas, que ya tienen su propia racha). No está atada a ninguna meta.
    Un hueco de hasta 4 días calendario seguidos sin ningún registro NO corta la racha
    (esos días igual suman al contador); un hueco de 5 SÍ la corta, en el día donde se
-   cumple el quinto día sin registro. Hoy nunca corta mientras el día esté en curso
-   (mismo criterio que usa rachaMeta con enCurso). Se recalcula siempre desde
+   cumple el quinto día sin registro. Desde ahí no hay racha vigente (streak 0 y `rota`
+   con la fecha de ese corte, que ya no se mueve) hasta el primer día con registro, que
+   inicia la racha nueva y anula `rota`: nunca se devuelven racha vigente y corte a la
+   vez. Hoy nunca corta mientras el día esté en curso (mismo criterio que usa rachaMeta
+   con enCurso). Se recalcula siempre desde
    state.expenses/state.incomes: no necesita ningún campo nuevo en el estado. */
 function rachaRegistroFechaISO(d){
   return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
@@ -7410,24 +7413,28 @@ function rachaRegistro(expenses, incomes){
   if(limite < minLimite) limite = minLimite;
 
   let cursor = new Date(limite);
-  let inicioRachaActual = new Date(limite);
+  let inicioRachaActual = new Date(limite);   // null = cortada y sin registros desde entonces
   let hueco = 0, rota = null, dias = 0;
-  while(cursor <= hoy && dias <= TOPE_DIAS){
+  // Se compara la fecha, no la hora: el día del cambio de hora puede no tener medianoche y
+  // desde ahí el cursor queda a la 01:00, con lo que `cursor <= hoy` se saltaría el día de hoy.
+  while(rachaRegistroFechaISO(cursor) <= hoyStr && dias <= TOPE_DIAS){
     const key = rachaRegistroFechaISO(cursor);
     const esHoy = key === hoyStr;
     if(fechas.has(key)){
       hueco = 0;
-    } else if(!esHoy){   // el día de hoy en curso nunca corta ni acumula hueco
+      if(!inicioRachaActual){ inicioRachaActual = new Date(cursor); rota = null; }
+    } else if(!esHoy && inicioRachaActual){   // el día de hoy en curso nunca corta ni acumula hueco
       hueco++;
       if(hueco >= 5){
         rota = { fecha: key };
-        inicioRachaActual = new Date(cursor); inicioRachaActual.setDate(inicioRachaActual.getDate() + 1);
+        inicioRachaActual = null;
         hueco = 0;
       }
     }
     cursor.setDate(cursor.getDate() + 1);
     dias++;
   }
+  if(!inicioRachaActual) return { streak: 0, rota };
   const streak = Math.round((hoy - inicioRachaActual) / 86400000) + 1;
   return { streak: Math.max(0, streak), rota };
 }

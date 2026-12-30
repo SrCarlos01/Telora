@@ -5371,6 +5371,34 @@ async function runTests(){
         }
       }
 
+      // Tanda A1-2: la racha nueva empieza en el primer registro tras el corte. Cada caso lista hace
+      // cuántos días hubo registro; `rota` es hace cuántos días se cumplió el quinto día vacío.
+      {
+        const haceDias = n => { const f = new Date(HOY_PRUEBAS); f.setDate(f.getDate() - n); return isoLocal(f); };
+        const conAmbos = [];
+        [
+          { dias: [6, 3, 0], streak: 7, rota: null },
+          { dias: [5, 0],    streak: 6, rota: null },
+          { dias: [10],      streak: 0, rota: 5 },
+          { dias: [15, 14],  streak: 0, rota: 9 },
+          { dias: [20, 0],   streak: 1, rota: null },
+          { dias: [20, 3],   streak: 4, rota: null },
+          { dias: [],        streak: 0, rota: null }
+        ].forEach(({ dias, streak, rota }) => {
+          const st = fixtureBase();
+          st.expenses = dias.map((n, k) => ({ id:'a2' + k, date: haceDias(n), amount: 1000, tipo:'Casual', category:'Comida', method:'Débito', cuentaId:'acc1' }));
+          setState(win, st); resetCaches(win);
+          const r = win.rachaRegistro(st.expenses, st.incomes);
+          const fechaRota = rota === null ? null : haceDias(rota);
+          assert(r.streak === streak && (r.rota ? r.rota.fecha : null) === fechaRota,
+            `A1-2: registros hace [${dias.join(', ')}] días → racha ${streak}, ${rota === null ? 'sin corte' : 'cortada hace ' + rota + ' días'}`,
+            `racha: ${r.streak} · corte: ${r.rota ? r.rota.fecha : 'ninguno'} · corte esperado: ${fechaRota || 'ninguno'}`);
+          const html = win.rachaRegistroHtml();
+          if(html.badge.includes('🔥') && html.rota.includes('Tu racha terminó')) conAmbos.push(`[${dias.join(', ')}]`);
+        });
+        assert(conAmbos.length === 0, 'A1-2: nunca aparecen a la vez «🔥» y «Tu racha terminó»', `casos con ambos: ${conAmbos.join(' ') || 'ninguno'}`);
+      }
+
       // Pto 3: cuotas pagadas / total (criterio del Excel hasta el mes visto) y texto del detalle.
       const debt = { id:'dP1', description:'Tele', purchaseDate: isoRel(-3, 10), category:'Varios', totalAmount: 300000, numCuotas: 3, manualPaidMonthKeys: [], manualUnpaidMonthKeys: [], cuentaId:'acc1' };
       const stC = fixtureBase(); stC.debts.push(debt); setState(win, stC); resetCaches(win);
