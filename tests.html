@@ -5302,6 +5302,75 @@ async function runTests(){
         'P1 · pto 2: racha cortada con texto nuevo (registro y metas) en cream-dim',
         `registro: ${rotaHtml.replace(/<[^>]+>/g,'')} · metas: ${metaHtml.replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim()}`);
 
+      // Tanda A1-1: conteo cancelable. Los cuadros los da la prueba (el iframe está oculto y no pinta).
+      {
+        const rafOrig = win.requestAnimationFrame, cafOrig = win.cancelAnimationFrame, reducidoOrig = win.prefersReducedMotion;
+        const money = win.eval('money');
+        const cola = new Map(); let idCuadro = 0, reloj = 0;
+        const cuadro = ms => {
+          reloj += ms;
+          const lote = [...cola]; cola.clear();
+          lote.forEach(([, fn]) => fn(reloj));
+        };
+        const agotar = () => { let n = 0; while(cola.size && n++ < 100) cuadro(100); return cola.size === 0; };
+        const cifras = () => ['rDisponible', 'rIngresos', 'rGastos'].map(id => $(id).textContent).join(' · ');
+        const esperado = (...v) => v.map(n => money(n)).join(' · ');
+        try{
+          win.requestAnimationFrame = fn => { cola.set(++idCuadro, fn); return idCuadro; };
+          win.cancelAnimationFrame = id => { cola.delete(id); };
+          win.prefersReducedMotion = () => false;
+          win.performance.now = () => reloj;   // si no, el reloj de los cuadros se adelanta y los conteos terminan en el primero
+
+          // a) Dato nuevo con el conteo a medias, en el mismo mes.
+          const stA = fixtureBase();
+          stA.incomes.push({ id:'a1i', date: isoLocal(HOY_PRUEBAS), amount: 900000, source:'Sueldo', cuentaId:'acc1' });
+          stA.expenses.push({ id:'a1g', date: isoLocal(HOY_PRUEBAS), amount: 200000, tipo:'Casual', category:'Comida', method:'Débito', cuentaId:'acc1' });
+          setState(win, stA); resetCaches(win);
+          win.eval(`currentDate = new Date(${mesRel(0, 1).getTime()}); lastResumenMonthKey = null;`);
+          win.renderResumen();
+          cuadro(200);
+          const aMedias = cifras();
+          win.eval(`state.incomes[0].amount = 1000000; state.expenses[0].amount = 250000;`); resetCaches(win);
+          win.renderResumen();
+          const alRedibujar = cifras();
+          const agotoA = agotar();
+          const nuevo = esperado(750000, 1000000, 250000);
+          assert(agotoA && aMedias !== esperado(700000, 900000, 200000) && aMedias !== esperado(0, 0, 0) && alRedibujar === nuevo && cifras() === nuevo,
+            'A1-1: un dato nuevo durante el conteo deja el valor nuevo en Disponible, Ingresos y Gastos',
+            `a medias: ${aMedias} · al redibujar: ${alRedibujar} · al agotar los cuadros: ${cifras()}`);
+
+          // b) Dos conteos sobre el mismo elemento, y c) uno sin interrupción.
+          const el = d.createElement('p');
+          const escritos = [];
+          win.animateCount(el, 1000, n => { escritos.push('primero'); return 'primero ' + Math.round(n); });
+          cuadro(100);
+          const antes = escritos.length;
+          win.animateCount(el, 500, n => { escritos.push('segundo'); return 'segundo ' + Math.round(n); });
+          const enCola = cola.size;
+          const agotoB = agotar();
+          const despues = escritos.slice(antes);
+          assert(agotoB && antes > 0 && enCola === 1 && despues.length > 1 && despues.every(x => x === 'segundo') && el.textContent === 'segundo 500',
+            'A1-1: con dos conteos seguidos sobre el mismo elemento solo escribe el segundo',
+            `en cola: ${enCola} · escrituras tras el segundo: ${despues.join(', ')} · final: ${el.textContent}`);
+
+          win.animateCount(el, 625483);
+          const agotoC = agotar();
+          assert(agotoC && el.textContent === money(625483), 'A1-1: un conteo sin interrupción termina en el valor exacto', el.textContent);
+
+          // «Reducir movimiento» activado con un conteo en curso.
+          win.animateCount(el, 1000);
+          cuadro(100);
+          win.prefersReducedMotion = () => true;
+          win.animateCount(el, 2000);
+          const pendientes = cola.size;
+          agotar();
+          assert(pendientes === 0 && el.textContent === money(2000), 'A1-1: con «reducir movimiento» también se cancela el conteo previo', `en cola: ${pendientes} · final: ${el.textContent}`);
+        }finally{
+          win.requestAnimationFrame = rafOrig; win.cancelAnimationFrame = cafOrig; win.prefersReducedMotion = reducidoOrig;
+          delete win.performance.now;   // vuelve al del prototipo
+        }
+      }
+
       // Pto 3: cuotas pagadas / total (criterio del Excel hasta el mes visto) y texto del detalle.
       const debt = { id:'dP1', description:'Tele', purchaseDate: isoRel(-3, 10), category:'Varios', totalAmount: 300000, numCuotas: 3, manualPaidMonthKeys: [], manualUnpaidMonthKeys: [], cuentaId:'acc1' };
       const stC = fixtureBase(); stC.debts.push(debt); setState(win, stC); resetCaches(win);

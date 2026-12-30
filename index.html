@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-oYoBZ4xjcs+iFLJx4VpYP6sgUw2ioAgNZW/JG9XoLTQ=' 'sha256-q3TB+dgzNpyRalP9uupATYClTcvWmyVD4zr+iVeNJP4=' 'sha256-PO0ZIAZ19vFXMVU0oMfbnWfbZGuXYqMZvelQo/hvgvA='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.googleusercontent.com; font-src 'self'; connect-src 'self' https://ekavuxaznjbvrzpxtslz.supabase.co wss://ekavuxaznjbvrzpxtslz.supabase.co; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-oYoBZ4xjcs+iFLJx4VpYP6sgUw2ioAgNZW/JG9XoLTQ=' 'sha256-HeSyENgXcr0rQnPdbGlHKHgN3hQRoUCXtOYtQe4tNEo=' 'sha256-PO0ZIAZ19vFXMVU0oMfbnWfbZGuXYqMZvelQo/hvgvA='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.googleusercontent.com; font-src 'self'; connect-src 'self' https://ekavuxaznjbvrzpxtslz.supabase.co wss://ekavuxaznjbvrzpxtslz.supabase.co; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-src 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script>
 /* Hotfix iOS H1: iOS/iPadOS amplía la página al enfocar un campo y, con el zoom de
@@ -4565,9 +4565,18 @@ function showToast(msg, type, ms, action){
   }catch(_){ /* último recurso: no romper el flujo que llamaba */ }
 }
 
-/* ---- Conteo animado 0 -> valor para los totales grandes del Resumen ---- */
+/* ---- Conteo animado 0 -> valor para los totales grandes del Resumen ----
+   Quien escriba el texto de un elemento que pudo quedar contando llama antes a
+   cancelarConteo(el): si no, el próximo cuadro pisa el valor nuevo con el antiguo. */
+const conteosEnCurso = new WeakMap();   // elemento -> id del requestAnimationFrame vigente
+function cancelarConteo(el){
+  if(!el || !conteosEnCurso.has(el)) return;
+  cancelAnimationFrame(conteosEnCurso.get(el));
+  conteosEnCurso.delete(el);
+}
 function animateCount(el, to, fmt){
   if(!el) return;
+  cancelarConteo(el);
   fmt = fmt || (n => money(n));
   if(prefersReducedMotion()){ el.textContent = fmt(to); return; }
   const dur = 650, start = performance.now();
@@ -4575,10 +4584,10 @@ function animateCount(el, to, fmt){
     const p = Math.min(1, (now - start) / dur);
     const eased = 1 - Math.pow(1 - p, 3);   // easeOutCubic, coherente con --ease-out
     el.textContent = fmt(to * eased);
-    if(p < 1) requestAnimationFrame(tick);
-    else el.textContent = fmt(to);
+    if(p < 1) conteosEnCurso.set(el, requestAnimationFrame(tick));
+    else { el.textContent = fmt(to); conteosEnCurso.delete(el); }
   }
-  requestAnimationFrame(tick);
+  conteosEnCurso.set(el, requestAnimationFrame(tick));
 }
 
 /* ---- Botón "Guardar": destello + check breve, luego continúa (cerrar + render) ---- */
@@ -8394,7 +8403,7 @@ function renderResumen(){
   const setTotal = (id, val)=>{
     const el = document.getElementById(id);
     if(contar) animateCount(el, val);
-    else el.textContent = money(val);
+    else { cancelarConteo(el); el.textContent = money(val); }
   };
   setTotal('rDisponible', dispLibre);
   document.getElementById('rDisponible').classList.toggle('neg', dispLibre<0);
