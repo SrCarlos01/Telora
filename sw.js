@@ -1,8 +1,11 @@
 /* MisFinanzas · Service Worker
    ----------------------------------------------------------------------------
-   Precache de la app. El HTML de navegación se sirve NETWORK-FIRST (con la copia
-   precacheada como respaldo sin conexión); el resto de los assets, CACHE-FIRST con
-   revalidación en segundo plano, que es lo que permite abrir la app sin conexión.
+   Precache de la app. El HTML de navegación se sirve NETWORK-FIRST. Para la app, la red
+   compite con un límite de tiempo (ESPERA_RED_MS): si no llega a tiempo, falla o responde
+   5xx, se abre la copia guardada, y la respuesta tardía queda en caché para la próxima
+   apertura. Las demás páginas esperan la red sin límite. El resto de los assets,
+   CACHE-FIRST con revalidación en segundo plano, que es lo que permite abrir la app sin
+   conexión. Prueba automática: node tools/prueba_sw.mjs
 
    VERSIÓN (BUILD): el marcador __BUILD__ lo reemplaza GitHub Actions en cada
    despliegue (workflow .github/workflows/pages.yml) por el hash corto del commit.
@@ -21,6 +24,10 @@
 
 const BUILD = '__BUILD__';
 const CACHE = 'misfinanzas-' + BUILD;
+// Cuánto se espera a la red al abrir la app cuando ya hay copia guardada. Sin límite, un
+// servidor que tarda 6 s deja la pantalla en blanco 6 s; con 1,2 s una red normal alcanza
+// a entregar la versión fresca y una lenta no se nota.
+const ESPERA_RED_MS = 1200;
 
 // index.html no carga ExcelJS en el <head>: lo inserta bajo demanda con cargarExcelJS()
 // al abrir la hoja de exportación, pero ./exceljs.min.js se precachea igual para que
@@ -91,8 +98,8 @@ self.addEventListener('fetch', event => {
   if (url.pathname.endsWith('/sw.js')) return;       // el navegador gestiona su propio script
 
   // --- HTML de navegación: NETWORK-FIRST ---
-  // Siempre se intenta la copia fresca; si no hay red, se sirve el index
-  // precacheado para que la app abra igual sin conexión.
+  // Siempre se intenta la copia fresca. La app, si tiene copia guardada, la espera como
+  // máximo ESPERA_RED_MS; con límite vencido, error de red o 5xx se sirve la copia.
   // Regla: solo la navegación a la APP (raíz del scope o index.html, con cualquier
   // query/hash, p. ej. el regreso del login OAuth) se guarda y se sirve como
   // './index.html'. Otras páginas (tutorial.html, privacidad.html, terminos.html) se
@@ -102,21 +109,44 @@ self.addEventListener('fetch', event => {
     const scopePath = new URL(self.registration.scope).pathname;
     const rel = url.pathname.startsWith(scopePath) ? url.pathname.slice(scopePath.length) : url.pathname;
     const esApp = rel === '' || rel === 'index.html';
+    const caja = caches.open(CACHE);
+    const red  = fetch(req);   // un solo fetch por navegación
+
+    // Se guarda aparte de la respuesta: un fallo de la caché no la afecta. waitUntil() va
+    // aquí, síncrono, para que el navegador no detenga el SW antes de guardar una
+    // respuesta que llegó después de haber servido la copia.
+    event.waitUntil(red.then(async res => {
+      if (!res.ok || res.type !== 'basic') return;
+      const copia = res.clone();   // antes de cualquier await: después el cuerpo ya se leyó
+      await (await caja).put(esApp ? './index.html' : req, copia);
+    }).catch(() => {}));
+
+    if (esApp) {
+      event.respondWith((async () => {
+        let guardada;
+        try {
+          const cache = await caja;
+          guardada = await cache.match('./index.html') || await cache.match('./');
+        } catch (_) {}   // caché inaccesible: se sigue como si no hubiera copia
+
+        if (!guardada) {
+          return red.catch(() => new Response('', { status: 504, statusText: 'Sin conexión' }));
+        }
+
+        let temporizador;
+        const limite = new Promise(listo => { temporizador = setTimeout(listo, ESPERA_RED_MS); });
+        const fresca = await Promise.race([red.catch(() => null), limite]);
+        clearTimeout(temporizador);
+        return fresca && fresca.status < 500 ? fresca : guardada;
+      })());
+      return;
+    }
+
     event.respondWith((async () => {
-      const cache = await caches.open(CACHE);
       try {
-        const fresh = await fetch(req);
-        if (fresh && fresh.ok && fresh.type === 'basic') {
-          cache.put(esApp ? './index.html' : req, fresh.clone());
-        }
-        return fresh;
+        return await red;
       } catch (_) {
-        if (esApp) {
-          const cached = await cache.match('./index.html') || await cache.match('./');
-          if (cached) return cached;
-          return new Response('', { status: 504, statusText: 'Sin conexión' });
-        }
-        const propia = await cache.match(req);
+        const propia = await caja.then(cache => cache.match(req)).catch(() => null);
         if (propia) return propia;
         return new Response(
           '<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8">' +
