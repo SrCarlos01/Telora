@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-oYoBZ4xjcs+iFLJx4VpYP6sgUw2ioAgNZW/JG9XoLTQ=' 'sha256-Nb2SjmDb/FgoMRi28w3/AsQ6lgCrrxUm4r9N9JnjpFM=' 'sha256-PO0ZIAZ19vFXMVU0oMfbnWfbZGuXYqMZvelQo/hvgvA='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.googleusercontent.com; font-src 'self'; connect-src 'self' https://ekavuxaznjbvrzpxtslz.supabase.co wss://ekavuxaznjbvrzpxtslz.supabase.co; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-oYoBZ4xjcs+iFLJx4VpYP6sgUw2ioAgNZW/JG9XoLTQ=' 'sha256-hqcvXJvy1CWAXYmmFH+wFhYXs86/woGQ1ZcAarf9F8s=' 'sha256-PO0ZIAZ19vFXMVU0oMfbnWfbZGuXYqMZvelQo/hvgvA='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.googleusercontent.com; font-src 'self'; connect-src 'self' https://ekavuxaznjbvrzpxtslz.supabase.co wss://ekavuxaznjbvrzpxtslz.supabase.co; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-src 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script>
 /* Hotfix iOS H1: iOS/iPadOS amplía la página al enfocar un campo y, con el zoom de
@@ -11025,9 +11025,9 @@ function renderValoresConfig(){
     document.getElementById('cfgRespArchivoTxt').textContent = last
       ? 'Último descargado: ' + textoHaceDias(last).toLowerCase() + ' (' + new Date(last).toLocaleDateString('es-CL') + ')'
       : 'Aún no descargas un respaldo en este dispositivo.';
-    // Apariencia · vista previa con el Disponible del Resumen.
-    const disp = document.getElementById('rDisponible');
-    document.getElementById('cfgPreviewMonto').textContent = (disp && disp.textContent) || '$0';
+    // Apariencia · vista previa con el Disponible del Resumen. Se calcula con la misma fuente que
+    // renderResumen(): el texto de #rDisponible puede ir a medio conteo o estar sin redibujar.
+    document.getElementById('cfgPreviewMonto').textContent = money(resumenTotalesDelMes(currentDate, ctaVista()).dispLibre);
     // Recalcula el estado del respaldo (no copia la última línea pintada, que pudo quedar vieja).
     if(typeof renderEstadoCuenta === 'function') renderEstadoCuenta();
   }catch(_){}

@@ -5339,6 +5339,54 @@ async function runTests(){
             'A1-1: un dato nuevo durante el conteo deja el valor nuevo en Disponible, Ingresos y Gastos',
             `a medias: ${aMedias} · al redibujar: ${alRedibujar} · al agotar los cuadros: ${cifras()}`);
 
+          // Tanda A1-4: la vista previa de Apariencia calcula el Disponible; no copia lo que haya en pantalla.
+          const previa = () => $('cfgPreviewMonto').textContent;
+          const pantallaAntes = win.eval('currentScreen');
+          try{
+            // i) Se abre Configuración con el conteo del Resumen a medias.
+            win.eval(`currentScreen = 'resumen'; lastResumenMonthKey = null;`);
+            win.renderResumen();
+            cuadro(200);
+            const dispAMedias = $('rDisponible').textContent;
+            win.renderValoresConfig();
+            const previaAMedias = previa();
+            const agotoI = agotar();
+            assert(agotoI && dispAMedias !== money(750000) && previaAMedias === money(750000) && previa() === $('rDisponible').textContent,
+              'A1-4: la vista previa de Apariencia muestra el Disponible final aunque el Resumen esté a medio conteo',
+              `Resumen a medias: ${dispAMedias} · vista previa: ${previaAMedias} · Resumen al terminar: ${$('rDisponible').textContent}`);
+
+            // ii) Movimiento nuevo desde Historial: el Resumen no se redibuja en esa pantalla.
+            win.eval(`currentScreen = 'historial'; state.expenses.push(${JSON.stringify({ id:'a4g', date: isoLocal(HOY_PRUEBAS), amount: 50000, tipo:'Casual', category:'Comida', method:'Débito', cuentaId:'acc1' })});`);
+            win.renderAll();
+            const previaHist = previa(), resumenViejo = $('rDisponible').textContent;
+            assert(resumenViejo === money(750000) && previaHist === money(700000),
+              'A1-4: tras agregar un movimiento desde Historial, la vista previa muestra el Disponible nuevo',
+              `Resumen sin redibujar: ${resumenViejo} · vista previa: ${previaHist}`);
+            agotar();
+
+            // Vista de una cuenta distinta de «Total», con una cuota por confirmar (no se descuenta).
+            const stV = fixtureBase();
+            stV.accounts.push({ id:'acc2', nombre:'Segunda', orden:1, archivada:false });
+            stV.config.cuentaActiva = 'acc2';
+            stV.incomes.push({ id:'v1', date: isoLocal(HOY_PRUEBAS), amount: 900000, source:'Sueldo', cuentaId:'acc1' });
+            stV.incomes.push({ id:'v2', date: isoLocal(HOY_PRUEBAS), amount: 400000, source:'Ventas', cuentaId:'acc2' });
+            stV.expenses.push({ id:'v3', date: isoLocal(HOY_PRUEBAS), amount: 150000, tipo:'Casual', category:'Comida', method:'Débito', cuentaId:'acc2' });
+            stV.debts.push({ id:'v4', description:'Tele', purchaseDate: isoRel(-1, 10), category:'Varios', totalAmount: 90000, numCuotas: 3, manualPaidMonthKeys: [], manualUnpaidMonthKeys: [], cuentaId:'acc2' });
+            setState(win, stV); resetCaches(win);
+            const mesVista = new Date(win.eval('currentDate.getTime()'));
+            const pendiente = win.cuotasPendientesDelMes(mesVista, 'acc2');
+            win.eval(`currentScreen = 'resumen'; lastResumenMonthKey = null;`);
+            win.renderAll();
+            const previaCuenta = previa();
+            const agotoV = agotar();
+            assert(agotoV && pendiente === 30000 && previaCuenta === money(250000) && $('rDisponible').textContent === money(250000)
+              && win.resumenTotalesDelMes(mesVista, 'total').dispLibre === 1150000,
+              'A1-4: con una cuenta activa distinta de «Total», la vista previa coincide con el Disponible del Resumen',
+              `cuenta activa: ${win.ctaVista()} · cuota por confirmar: ${pendiente} · vista previa: ${previaCuenta} · Resumen: ${$('rDisponible').textContent}`);
+          }finally{
+            win.eval(`currentScreen = ${JSON.stringify(pantallaAntes)};`);
+          }
+
           // b) Dos conteos sobre el mismo elemento, y c) uno sin interrupción.
           const el = d.createElement('p');
           const escritos = [];
