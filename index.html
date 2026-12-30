@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-oYoBZ4xjcs+iFLJx4VpYP6sgUw2ioAgNZW/JG9XoLTQ=' 'sha256-uJOEw9AKGeRcVGDYS9SkSzclsgV9FyGv/HTIB6w8sNI=' 'sha256-PO0ZIAZ19vFXMVU0oMfbnWfbZGuXYqMZvelQo/hvgvA='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.googleusercontent.com; font-src 'self'; connect-src 'self' https://ekavuxaznjbvrzpxtslz.supabase.co wss://ekavuxaznjbvrzpxtslz.supabase.co; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-oYoBZ4xjcs+iFLJx4VpYP6sgUw2ioAgNZW/JG9XoLTQ=' 'sha256-Nb2SjmDb/FgoMRi28w3/AsQ6lgCrrxUm4r9N9JnjpFM=' 'sha256-PO0ZIAZ19vFXMVU0oMfbnWfbZGuXYqMZvelQo/hvgvA='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.googleusercontent.com; font-src 'self'; connect-src 'self' https://ekavuxaznjbvrzpxtslz.supabase.co wss://ekavuxaznjbvrzpxtslz.supabase.co; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-src 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script>
 /* Hotfix iOS H1: iOS/iPadOS amplía la página al enfocar un campo y, con el zoom de
@@ -7381,6 +7381,8 @@ function rachaMetaHtml(g){
    Distinta de rachaMeta(): esa cuenta MESES en que se cumplió el aporte automático de
    una meta; esta cuenta DÍAS con al menos un gasto o ingreso registrado (no cuotas ni
    aportes a metas, que ya tienen su propia racha). No está atada a ninguna meta.
+   Empieza en el primer día con registro: los días vacíos anteriores (p. ej. desde el día 1
+   del mes de inicio) no suman ni cortan, así que sin registros no hay racha ni `rota`.
    Un hueco de hasta 4 días calendario seguidos sin ningún registro NO corta la racha
    (esos días igual suman al contador); un hueco de 5 SÍ la corta, en el día donde se
    cumple el quinto día sin registro. Desde ahí no hay racha vigente (streak 0 y `rota`
@@ -7401,7 +7403,7 @@ function rachaRegistro(expenses, incomes){
   const hoyStr = fechaHoyLocalISO();
   const hoy = new Date(hoyStr + "T00:00:00");
 
-  // Límite hacia atrás: el mes de inicio de registro si está definido, si no la fecha
+  // Límite hacia atrás (desde qué día se mira, no dónde empieza la racha): el mes de inicio de registro si está definido, si no la fecha
   // registrada más antigua. Tope duro adicional de ~3 años (pto 5) para no recorrer
   // día por día indefinidamente en cuentas muy longevas.
   const inicioMk = mesInicioRegistroMk();
@@ -7413,7 +7415,7 @@ function rachaRegistro(expenses, incomes){
   if(limite < minLimite) limite = minLimite;
 
   let cursor = new Date(limite);
-  let inicioRachaActual = new Date(limite);   // null = cortada y sin registros desde entonces
+  let inicioRachaActual = null;   // null = todavía sin registros, o cortada y sin registros desde entonces
   let hueco = 0, rota = null, dias = 0;
   // Se compara la fecha, no la hora: el día del cambio de hora puede no tener medianoche y
   // desde ahí el cursor queda a la 01:00, con lo que `cursor <= hoy` se saltaría el día de hoy.
