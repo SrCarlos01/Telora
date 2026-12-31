@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="es" class="arrancando">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-oYoBZ4xjcs+iFLJx4VpYP6sgUw2ioAgNZW/JG9XoLTQ=' 'sha256-hqcvXJvy1CWAXYmmFH+wFhYXs86/woGQ1ZcAarf9F8s=' 'sha256-PO0ZIAZ19vFXMVU0oMfbnWfbZGuXYqMZvelQo/hvgvA='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.googleusercontent.com; font-src 'self'; connect-src 'self' https://ekavuxaznjbvrzpxtslz.supabase.co wss://ekavuxaznjbvrzpxtslz.supabase.co; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-oYoBZ4xjcs+iFLJx4VpYP6sgUw2ioAgNZW/JG9XoLTQ=' 'sha256-e+TQNa7dHWmxlA4oKPIBPmpIfAdifrchLVRnPzXQoI8=' 'sha256-PO0ZIAZ19vFXMVU0oMfbnWfbZGuXYqMZvelQo/hvgvA='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.googleusercontent.com; font-src 'self'; connect-src 'self' https://ekavuxaznjbvrzpxtslz.supabase.co wss://ekavuxaznjbvrzpxtslz.supabase.co; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-src 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script>
 /* Hotfix iOS H1: iOS/iPadOS amplía la página al enfocar un campo y, con el zoom de
@@ -198,6 +198,14 @@ button{font-family:inherit;}
   display:flex; width:36px; height:36px; background:var(--surface-2); color:var(--gold);
   border:1.5px solid var(--border);
 }
+/* A3: los 36 px del círculo ocupan 30 px de alto, como el avatar con sesión: el encabezado
+   mide lo mismo en los dos casos y nada se mueve al conocerse la sesión. */
+.topbar-avatar.sin-sesion{margin:-3px 0;}
+/* A3: hasta que se sabe si hay sesión, el avatar reserva su lugar sin verse (en escritorio
+   sigue oculto: ahí la cuenta va en el menú lateral). */
+@media (max-width:1023.98px){
+  .topbar-avatar:not(.con-sesion):not(.sin-sesion){display:flex; visibility:hidden;}
+}
 .topbar-avatar.sin-sesion svg{width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round;}
 .desk-login-ic{position:relative;}
 .topbar-avatar.con-aviso::before, .desk-cuenta.con-aviso .desk-login-ic::after{
@@ -205,6 +213,17 @@ button{font-family:inherit;}
   background:var(--gold); box-shadow:0 0 0 2px var(--bg);
 }
 :root.hc .topbar-avatar.sin-sesion{border-color:var(--cream); border-width:2px;}
+
+/* ---------- ARRANQUE (A3): sin cifras provisorias ----------
+   El HTML se pinta antes de que corra el script principal: con red lenta se leía un mes y
+   un «$0» que no eran los reales, y luego el contenido saltaba. <html> nace con .arrancando
+   y el script principal la quita tras el primer dibujo (ver initDataShieldBanners).
+   Seguro: si ese script nunca llega al final, la animación muestra el contenido a los 5 s.
+   Con «reducir movimiento» el retardo se repone en su propio bloque @media, más abajo. */
+:root.arrancando :is(.month-select, .account-select, .screen, #app > .notice-bar){
+  visibility:hidden; animation:arranqueSeguro 0s 5s forwards;
+}
+@keyframes arranqueSeguro{to{visibility:visible;}}
 
 /* ---------- MODO SOLO LECTURA (Tanda H.3): indicador discreto ---------- */
 .readonly-banner{
@@ -1950,6 +1969,11 @@ button:active{ transform:scale(0.93); }
     transition-delay:0s !important;
     scroll-behavior:auto !important;
   }
+  /* A3: el retardo del seguro de arranque no es movimiento. Sin esto, la regla de arriba lo
+     anula y el contenido provisorio se vería de inmediato. */
+  :root.arrancando :is(.month-select, .account-select, .screen, #app > .notice-bar){
+    animation-delay:5s !important;
+  }
 }
 
 /* ---------- ACCESIBILIDAD: modo alto contraste ---------- */
@@ -2489,7 +2513,7 @@ button:active{ transform:scale(0.93); }
 
   <div class="month-select">
     <button id="prevMonth" aria-label="Mes anterior"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg></button>
-    <span class="month-label" id="monthLabel">Agosto 2026</span>
+    <span class="month-label" id="monthLabel">&nbsp;</span>
     <button id="nextMonth" aria-label="Mes siguiente"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg></button>
   </div>
 
@@ -14763,6 +14787,9 @@ function prepararRecordatorioRespaldo(){
     }
   }
 })();
+// A3: primer dibujo y avisos listos → se muestra el contenido. Va en la misma ejecución que
+// renderAll() y arbitrarAvisos(), sin esperas: así el navegador nunca pinta un estado intermedio.
+document.documentElement.classList.remove('arrancando');
 
 
 /* ---- pto 6: Service Worker (precache · HTML network-first · assets cache-first) ----

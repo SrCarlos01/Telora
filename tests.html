@@ -226,6 +226,54 @@ async function runTests(){
       'Tanda F: chips de monto con anillo de foco dorado (:focus-visible, 2px, hacia adentro)', regla ? regla.cssText : 'sin regla');
   }
 
+  // ==================== A3 · Arranque sin cifras provisorias ni saltos ====================
+  try{
+    const raiz = win.document.documentElement;
+    const doc = new DOMParser().parseFromString(await fetch('index.html', { cache: 'no-store' }).then(r => r.text()), 'text/html');
+    const mes = doc.getElementById('monthLabel').textContent;
+    assert(doc.documentElement.classList.contains('arrancando') && !raiz.classList.contains('arrancando'),
+      'A3: el elemento html nace con la clase «arrancando» y ya no la tiene cuando la app cargó', `original=[${doc.documentElement.className}] · cargada=[${raiz.className}]`);
+    assert(mes.trim() === '' && win.document.getElementById('monthLabel').textContent.trim() !== '',
+      'A3: en el HTML original #monthLabel no trae un mes; lo escribe el primer dibujo', JSON.stringify({ original: mes }));
+
+    // CSSOM: el seguro (5 s) y su repetición dentro de «reducir movimiento», con el mismo selector.
+    const hojas = [...win.document.styleSheets].flatMap(sh => { try{ return [...sh.cssRules]; }catch(_){ return []; } });
+    const esSeguro = r => (r.selectorText || '').startsWith(':root.arrancando ');
+    const seguro = hojas.find(esSeguro);
+    const kf = hojas.find(r => r instanceof win.CSSKeyframesRule && r.name === 'arranqueSeguro');
+    const reducir = hojas.filter(r => r instanceof win.CSSMediaRule && /prefers-reduced-motion:\s*reduce/.test(r.conditionText))
+      .map(m => [...m.cssRules]).find(rs => rs.some(esSeguro)) || [];
+    const iGeneral = reducir.findIndex(r => /^\*/.test(r.selectorText || '')), iSeguro = reducir.findIndex(esSeguro);
+    const e = seguro && seguro.style;
+    assert(e && e.visibility === 'hidden' && e.animationName === 'arranqueSeguro' && e.animationDuration === '0s'
+      && e.animationDelay === '5s' && e.animationFillMode === 'forwards'
+      && kf && kf.cssRules.length === 1 && kf.cssRules[0].style.visibility === 'visible',
+      'A3: el contenido provisorio va oculto y el seguro «arranqueSeguro» lo muestra a los 5 s si el script principal falla',
+      `${seguro ? seguro.cssText : 'sin regla'} · ${kf ? kf.cssText : 'sin @keyframes'}`);
+    const rs = reducir[iSeguro];
+    assert(rs && iGeneral >= 0 && iSeguro > iGeneral && rs.selectorText === seguro.selectorText
+      && rs.style.animationDelay === '5s' && rs.style.getPropertyPriority('animation-delay') === 'important',
+      'A3: con «reducir movimiento» el seguro conserva sus 5 s (mismo selector, !important, después de la regla general)', rs ? rs.cssText : 'sin regla');
+
+    // Encabezado a 390 px: sesión sin resolver, sin sesión y con sesión miden lo mismo.
+    const av = win.document.getElementById('btnCuentaAvatar'), top = win.document.querySelector('.topbar');
+    const clasesAntes = av.className;
+    iframe.style.cssText = 'position:absolute; left:-10000px; top:0; width:390px; height:844px; border:0;'; void win.innerWidth; win.syncDeskLayout();
+    const medir = clase => {
+      av.classList.remove('con-sesion', 'sin-sesion'); if(clase) av.classList.add(clase);
+      const cs = win.getComputedStyle(av), tactil = win.getComputedStyle(av, '::after');
+      return { alto: top.getBoundingClientRect().height, display: cs.display, visibility: cs.visibility, tactil: tactil.height };
+    };
+    let m;
+    try{ m = { pendiente: medir(''), sin: medir('sin-sesion'), con: medir('con-sesion') }; }
+    finally{ av.className = clasesAntes; iframe.style.cssText = 'display:none'; win.syncDeskLayout(); }
+    assert(m.sin.alto > 0 && m.sin.alto === m.con.alto && m.pendiente.alto === m.con.alto
+      && m.pendiente.display === 'flex' && m.pendiente.visibility === 'hidden' && m.sin.visibility === 'visible' && m.con.visibility === 'visible',
+      'A3: a 390 px el encabezado mide el mismo alto con sesión, sin sesión y mientras no se sabe (el avatar reserva su lugar sin verse)', JSON.stringify(m));
+  }catch(e){
+    assert(false, 'A3: excepción en las pruebas de arranque', e && e.stack || String(e));
+  }
+
   document.getElementById('relojPruebas').textContent =
     `Reloj de las pruebas: hoy = ${HOY_PRUEBAS.toLocaleDateString('es-CL')} (cambiar con ?hoy=AAAA-MM-DD).`;
 
