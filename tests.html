@@ -6561,6 +6561,57 @@ async function runTests(){
     }
   }
 
+  // ==================== Tanda B2 · Fase 2: borrado de filas sin salto ====================
+  {
+    const d = win.document;
+    const pausa = ms => new Promise(r => setTimeout(r, ms));
+    const reducidoOrig = win.prefersReducedMotion;
+    const caja = d.createElement('div');
+    try{
+      iframe.style.cssText = 'position:absolute; left:-10000px; top:0; width:390px; height:844px; border:0;';
+      void win.innerWidth; win.syncDeskLayout();
+      win.prefersReducedMotion = () => false;
+      d.body.appendChild(caja);
+      const armar = clase => {
+        caja.innerHTML = [1, 2, 3].map(i => `<div class="${clase}"><span>Fila ${i}</span></div>`).join('');
+        return caja.children[1];                   // la del medio: tiene vecinas arriba y abajo
+      };
+      const alto = el => el.getBoundingClientRect().height;
+      for(const clase of ['list-item', 'aporte-row']){
+        const fila = armar(clase), abajo = caja.children[2];
+        const h0 = alto(fila), y0 = abajo.getBoundingClientRect().top;
+        let veces = 0; win.fadeRow(fila, () => { veces++; });
+        const an = fila.getAnimations()[0], t = an && an.effect.getTiming(), sincrono = veces;
+        // El punto intermedio y el final se fijan a mano: no dependen de la carga del equipo.
+        an.pause(); an.currentTime = 0; const hIni = alto(fila);
+        an.currentTime = 60; const hMedio = alto(fila), yMedio = abajo.getBoundingClientRect().top;
+        an.currentTime = 240; const hFin = alto(fila), yFin = abajo.getBoundingClientRect().top;
+        await pausa(600);
+        const vecesFin = veces;
+        fila.remove(); const yQuitada = abajo.getBoundingClientRect().top;   // lo que hace el re-render
+        assert(h0 > 0 && Math.abs(hIni - h0) < 0.5 && hMedio > 0 && hMedio < h0 && yMedio < y0 && yMedio > yFin && hFin < 0.5
+          && Math.abs(yFin - yQuitada) < 0.5 && t.duration === 240 && t.fill === 'forwards' && sincrono === 0 && vecesFin === 1,
+          `B2 · F2: .${clase} se cierra de forma continua (alto intermedio entre el inicial y 0), quitarla después no mueve la fila de abajo y done() corre una sola vez`,
+          JSON.stringify({ h0, hIni, hMedio, hFin, y0, yMedio, yFin, yQuitada, sincrono, vecesFin }));
+      }
+      // Inmediato: reducir movimiento, sin animate, sin alto y sin fila.
+      const seco = {};
+      const probar = (nombre, fila) => { let v = 0; win.fadeRow(fila, () => { v++; }); seco[nombre] = `${v}/${fila ? fila.getAnimations().length + '/' + fila.classList.contains('row-removing') : '-'}`; };
+      win.prefersReducedMotion = () => true; probar('reducido', armar('list-item')); win.prefersReducedMotion = () => false;
+      const sinAnimate = armar('aporte-row'); sinAnimate.animate = undefined; probar('sinAnimate', sinAnimate);
+      const oculta = armar('list-item'); caja.style.display = 'none'; probar('sinAlto', oculta); caja.style.display = '';
+      probar('sinFila', null);
+      await pausa(350);
+      assert(seco.reducido === '1/0/false' && seco.sinAnimate === '1/0/false' && seco.sinAlto === '1/0/false' && seco.sinFila === '1/-',
+        'B2 · F2: con «reducir movimiento», sin Element.animate, con alto 0 o sin fila, done() es inmediato y no hay animación', JSON.stringify(seco));
+    }catch(e){
+      assert(false, 'B2 · F2: excepción durante las pruebas del borrado de filas', e && e.stack || String(e));
+    }finally{
+      caja.remove(); win.prefersReducedMotion = reducidoOrig;
+      iframe.style.cssText = 'display:none'; win.syncDeskLayout();
+    }
+  }
+
   // ==================== T11 · un solo dispositivo con dos pestañas (va al final) ====================
   // Dos iframes nuevos de index.html (líder y no líder) con el mismo localStorage y un servidor
   // falso en memoria con las reglas de compare-and-set de M2.

@@ -2,7 +2,7 @@
 <html lang="es" class="arrancando">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-oYoBZ4xjcs+iFLJx4VpYP6sgUw2ioAgNZW/JG9XoLTQ=' 'sha256-sy1rqpSyMs3t/qKEgJxGWnYxjFblMDhUFrrDnfR1V4w=' 'sha256-YcQCcM5K7oV0AsSYO+RFKOtrnVOvOgjvW8MSI7yWZww='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.googleusercontent.com; font-src 'self'; connect-src 'self' https://ekavuxaznjbvrzpxtslz.supabase.co wss://ekavuxaznjbvrzpxtslz.supabase.co; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-oYoBZ4xjcs+iFLJx4VpYP6sgUw2ioAgNZW/JG9XoLTQ=' 'sha256-Cu9PXpfCdQfsKpB/p12sUIujlOHrnJTJPgpQHL/Snj0=' 'sha256-YcQCcM5K7oV0AsSYO+RFKOtrnVOvOgjvW8MSI7yWZww='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.googleusercontent.com; font-src 'self'; connect-src 'self' https://ekavuxaznjbvrzpxtslz.supabase.co wss://ekavuxaznjbvrzpxtslz.supabase.co; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-src 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script>
 /* Hotfix iOS H1: iOS/iPadOS amplía la página al enfocar un campo y, con el zoom de
@@ -1871,14 +1871,11 @@ button:active{ transform:scale(0.93); }
 .btn-primary .btn-check-icon{ width:22px; height:22px; vertical-align:-6px; animation:btnCheckPop 260ms var(--ease-bounce); }
 @keyframes btnCheckPop{ from{ transform:scale(.3); opacity:0; } to{ transform:scale(1); opacity:1; } }
 
-/* Filas que se van (eliminar movimiento / aporte): fade-out corto antes del re-render. */
+/* Filas que se van (eliminar movimiento / aporte): fade-out corto antes del re-render. El
+   recorrido (alto, paddings, márgenes y bordes hasta 0) lo anima fadeRow() desde JS. */
 .list-item.row-removing, .cat-row.row-removing, .aporte-row.row-removing,
 .debt-card.row-removing, .goal-card.row-removing{
-  animation:rowOut var(--dur-base) var(--ease-out) forwards; overflow:hidden; pointer-events:none;
-}
-@keyframes rowOut{
-  to{ opacity:0; transform:translateX(-16px); max-height:0;
-      padding-top:0; padding-bottom:0; margin-top:0; margin-bottom:0; }
+  overflow:hidden; pointer-events:none; min-height:0;
 }
 /* Filas que entran en el Historial al registrar un movimiento nuevo: slide-in sutil. El retardo
    deja que la hoja se retire antes; "backwards" mantiene la fila invisible mientras tanto. */
@@ -4644,11 +4641,19 @@ function flashSaveButton(btn, done){
   done();
 }
 
-/* ---- Fade-out de una fila antes de que el re-render la quite de la lista ---- */
+/* ---- Fade-out de una fila antes de que el re-render la quite de la lista ----
+   Se anima desde las medidas reales hasta 0: así las filas de abajo suben de forma continua y el
+   re-render no produce un salto. done() va por temporizador, no por onfinish. */
+const FILA_MS_SALIDA = 240;
+const FILA_PROPS_ALTO = ['height', 'paddingTop', 'paddingBottom', 'marginTop', 'marginBottom', 'borderTopWidth', 'borderBottomWidth'];
 function fadeRow(row, done){
-  if(!row || prefersReducedMotion()){ done(); return; }
+  if(!row || prefersReducedMotion() || typeof row.animate !== 'function' || !row.offsetHeight){ done(); return; }
+  const cs = getComputedStyle(row);
+  const desde = { opacity: 1, transform: 'none' }, hasta = { opacity: 0, transform: 'translateX(-16px)' };
+  FILA_PROPS_ALTO.forEach(p => { desde[p] = cs[p]; hasta[p] = '0px'; });
   row.classList.add('row-removing');
-  setTimeout(done, 240);
+  row.animate([desde, hasta], { duration: FILA_MS_SALIDA, easing: HOJA_CURVA, fill: 'forwards' });
+  setTimeout(done, FILA_MS_SALIDA);
 }
 
 /* ---- Slide-in de la fila recién agregada al Historial (una sola vez) ---- */
