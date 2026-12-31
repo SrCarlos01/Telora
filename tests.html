@@ -3870,7 +3870,7 @@ async function runTests(){
       const enPaletas = Object.values(win.eval('PALETAS')).some(p => ['--on-burgundy','--on-burgundy-dim','--on-danger','--scrim','--focus-ring'].some(k => k in p.vars));
       assert(Object.keys(tok).every(k => obt[k] === tok[k]) && !enPaletas,
         'T20 E0 (a): los tokens nuevos existen en :root con el valor que antes estaba fijo (y aún no están en PALETAS)', JSON.stringify(obt));
-      const usos = { btnPrimary: css('.btn-primary', 'color'), overlay: css('#sheetGasto', 'background-color'), balanceLabel: css('.balance-card .label', 'color') };
+      const usos = { btnPrimary: css('.btn-primary', 'color'), overlay: win.getComputedStyle(win.document.querySelector('#sheetGasto'), '::before').backgroundColor, balanceLabel: css('.balance-card .label', 'color') };
       assert(usos.btnPrimary === 'rgb(251, 239, 233)' && usos.overlay === 'rgba(10, 6, 5, 0.6)' && usos.balanceLabel === 'rgb(231, 195, 203)',
         'T20 E0 (b): los usos reemplazados resuelven al mismo color de antes', JSON.stringify(usos));
 
@@ -6278,6 +6278,159 @@ async function runTests(){
         if(win.__saveStateA11y){ win.saveState = win.__saveStateA11y; delete win.__saveStateA11y; }
         abiertasAntes.forEach(id => win.openSheet(id));
         iframe.style.cssText = 'display:none'; win.syncDeskLayout();
+      }catch(_){}
+    }
+  }
+
+  // ==================== Tanda B1: entrada, salida y arrastre de las hojas ====================
+  // iframe con layout (sin alto no hay animación). Todo pasa con temporizadores reales: `Date` es el
+  // de las pruebas, pero las animaciones y setTimeout no dependen de él.
+  {
+    const d = win.document, $ = id => d.getElementById(id);
+    const pausa = ms => new Promise(r => setTimeout(r, ms));
+    const hasta = async (cond, tope = 1500) => { for(let t = 0; t < tope && !cond(); t += 20) await pausa(20); return !!cond(); };
+    const abiertasAntes = [...d.querySelectorAll('.sheet-overlay.open')].map(o => o.id);
+    const cerrar = () => [...d.querySelectorAll('.sheet-overlay.open')].forEach(o => win.closeSheet(o.id));
+    const clases = id => ['open', 'cerrando'].filter(c => $(id).classList.contains(c)).join('+') || 'ninguna';
+    // Cuánto le falta a la hoja para estar en su lugar (0 = abierta del todo).
+    const bajada = id => $(id).querySelector('.sheet').getBoundingClientRect().bottom - $(id).getBoundingClientRect().bottom;
+    const animaciones = () => d.getAnimations().filter(a => a.effect.target.closest('.sheet-overlay')).length;
+    const restos = () => ({ cerrando: d.querySelectorAll('.cerrando').length, abiertas: d.querySelectorAll('.sheet-overlay.open').length,
+      inert: d.querySelectorAll('[inert]').length, animaciones: animaciones(),
+      z: [...d.querySelectorAll('.sheet-overlay')].filter(o => o.style.zIndex).length,
+      transform: [...d.querySelectorAll('.sheet')].filter(o => o.style.transform).length });
+    const limpio = () => Object.values(restos()).every(v => v === 0);
+    const reducidoOrig = win.prefersReducedMotion;
+    try{
+      cerrar();
+      iframe.style.cssText = 'position:absolute; left:-10000px; top:0; width:390px; height:844px; border:0;';
+      void win.innerWidth; win.syncDeskLayout();
+      win.prefersReducedMotion = () => false;      // el equipo que corre las pruebas podría tenerlo activo
+      await hasta(limpio);
+
+      // (1) Entrada desde fuera; al cerrar, .open sale de inmediato y .cerrando desaparece sola.
+      win.openSheet('sheetChoice');
+      const alto = $('sheetChoice').querySelector('.sheet').offsetHeight;
+      const entra = { clases: clases('sheetChoice'), bajada: bajada('sheetChoice') };
+      await hasta(() => animaciones() === 0);
+      const quieta = bajada('sheetChoice');
+      win.closeSheet('sheetChoice');
+      const sale = { clases: clases('sheetChoice'), toques: win.getComputedStyle($('sheetChoice')).pointerEvents };
+      const seFue = await hasta(() => clases('sheetChoice') === 'ninguna');
+      assert(alto > 0 && entra.clases === 'open' && Math.abs(entra.bajada - alto) < 2 && Math.abs(quieta) < 1
+        && sale.clases === 'cerrando' && sale.toques === 'none' && seFue && limpio(),
+        'B1: la hoja entra desde fuera de la pantalla; al cerrar, .open se quita de inmediato y .cerrando (sin toques) desaparece sola',
+        JSON.stringify({ alto, entra, quieta, sale, seFue, restos: restos() }));
+
+      // (2) Reabrir a mitad de la salida: sigue desde donde está.
+      win.openSheet('sheetChoice'); await hasta(() => animaciones() === 0);
+      win.closeSheet('sheetChoice'); await pausa(50);
+      const antes = bajada('sheetChoice');
+      win.openSheet('sheetChoice');
+      const despues = bajada('sheetChoice'), clasesRe = clases('sheetChoice');
+      await pausa(500);                            // más que la salida y su respaldo: nada tardío la cierra
+      const finRe = { clases: clases('sheetChoice'), bajada: bajada('sheetChoice') };
+      win.closeSheet('sheetChoice'); await hasta(limpio);
+      assert(antes > 0 && Math.abs(antes - despues) < alto * 0.12 && clasesRe === 'open' && finRe.clases === 'open' && Math.abs(finRe.bajada) < 1,
+        'B1: reabrir durante la salida parte de la posición actual, sin salto, y la salida anterior no la cierra después',
+        JSON.stringify({ alto, antes, despues, clasesRe, finRe }));
+
+      // (3) Apiladas: la hija conserva su z-index mientras sale, también al cerrar Configuración entera.
+      const z = id => parseInt(win.getComputedStyle($(id)).zIndex, 10);
+      win.openSheet('sheetConfig'); win.openSheet('cfgHojaApariencia');
+      const zAbierta = z('cfgHojaApariencia');
+      win.closeSheet('cfgHojaApariencia');
+      const zSale = { hija: z('cfgHojaApariencia'), madre: z('sheetConfig'), clases: clases('cfgHojaApariencia') };
+      await hasta(() => clases('cfgHojaApariencia') === 'ninguna');
+      const zFin = $('cfgHojaApariencia').style.zIndex;
+      win.openSheet('cfgHojaRespaldo'); win.cerrarConfiguracion();
+      const zTodo = { hija: z('cfgHojaRespaldo'), madre: z('sheetConfig'), clases: [clases('cfgHojaRespaldo'), clases('sheetConfig')].join() };
+      await hasta(limpio);
+      assert(zSale.clases === 'cerrando' && zSale.hija === zAbierta && zSale.hija > zSale.madre && zFin === ''
+        && zTodo.clases === 'cerrando,cerrando' && zTodo.hija > zTodo.madre && limpio(),
+        'B1: una hoja apilada conserva su orden sobre la madre mientras sale (sola o con cerrarConfiguracion) y el z-index se limpia al terminar',
+        JSON.stringify({ zAbierta, zSale, zFin, zTodo, restos: restos() }));
+
+      // (4) inert y foco no esperan a la animación; el foco de una hoja que se cierra se suelta.
+      const btn = $('btnConfig');
+      btn.focus(); win.openSheet('sheetConfig');
+      const inertAbierta = $('app').inert;
+      d.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      const traEscape = { clases: clases('sheetConfig'), app: $('app').inert, foco: d.activeElement === btn };
+      btn.blur(); win.openMetaForm(null); $('mNombre').focus();
+      const conFoco = d.activeElement === $('mNombre');
+      win.closeSheet('sheetMeta');
+      const sinFoco = { clases: clases('sheetMeta'), foco: d.activeElement === d.body };
+      await hasta(limpio);
+      assert(inertAbierta && traEscape.clases === 'cerrando' && !traEscape.app && traEscape.foco && conFoco && sinFoco.clases === 'cerrando' && sinFoco.foco,
+        'B1: al cerrar, el fondo deja de ser inert y el foco vuelve (o se suelta, para bajar el teclado) en el mismo instante, sin esperar la salida',
+        JSON.stringify({ inertAbierta, traEscape, conFoco, sinFoco }));
+
+      // (5) Sin animación: «reducir movimiento», sin Element.animate y hoja sin alto.
+      const seco = () => {
+        win.openSheet('sheetChoice'); const a = [clases('sheetChoice'), animaciones(), bajada('sheetChoice')].join('/');
+        win.closeSheet('sheetChoice'); return `${a} → ${clases('sheetChoice')}/${animaciones()}`;
+      };
+      const sinAnim = {};
+      win.prefersReducedMotion = () => true; sinAnim.reducido = seco(); win.prefersReducedMotion = () => false;
+      const hojaCh = $('sheetChoice').querySelector('.sheet');
+      hojaCh.animate = undefined; sinAnim.sinAnimate = seco(); delete hojaCh.animate;
+      iframe.style.display = 'none'; sinAnim.sinAlto = seco(); iframe.style.display = '';
+      assert(Object.values(sinAnim).every(v => v === 'open/0/0 → ninguna/0'),
+        'B1: con «reducir movimiento», sin Element.animate o con la hoja sin alto, abrir y cerrar es inmediato y sin animaciones',
+        JSON.stringify(sinAnim));
+
+      // (6) Respaldo: si la animación nunca avisa que terminó, .cerrando se quita igual.
+      win.openSheet('sheetChoice'); await hasta(() => animaciones() === 0);
+      hojaCh.animate = function(...a){ const an = win.Element.prototype.animate.apply(this, a); an.pause(); return an; };
+      win.closeSheet('sheetChoice'); delete hojaCh.animate;
+      const pegada = clases('sheetChoice'), suelta = await hasta(() => clases('sheetChoice') === 'ninguna');
+      assert(pegada === 'cerrando' && suelta && limpio(), 'B1: si la animación nunca termina, el temporizador de respaldo quita .cerrando',
+        JSON.stringify({ pegada, suelta, restos: restos() }));
+
+      // (7) Arrastre: sigue al dedo; corto vuelve a su lugar; largo sale desde el dedo; lento no se cancela.
+      const pe = (tipo, y) => hojaCh.dispatchEvent(new win.PointerEvent(tipo, { pointerId: 961, pointerType: 'touch', isPrimary: true, clientX: 150, clientY: y, bubbles: true }));
+      const abrirQuieta = async () => { win.openSheet('sheetChoice'); await hasta(() => animaciones() === 0); };
+      await abrirQuieta();
+      pe('pointerdown', 300); pe('pointermove', 340);
+      // El navegador no puede quedarse con el gesto (touch-action: pan-y) mientras la hoja sigue al dedo.
+      const tm = () => { const e = new win.Event('touchmove', { bubbles: true, cancelable: true }); hojaCh.dispatchEvent(e); return e.defaultPrevented; };
+      const corto = { dedo: bajada('sheetChoice'), retenido: tm() };
+      await pausa(150);                            // dedo quieto: no es un gesto rápido
+      pe('pointerup', 340);
+      corto.alSoltar = bajada('sheetChoice'); corto.clases = clases('sheetChoice'); corto.animado = animaciones() > 0; corto.retenidoDespues = tm();
+      await hasta(() => animaciones() === 0); corto.fin = bajada('sheetChoice');
+      pe('pointerdown', 300); pe('pointermove', 310);
+      for(const y of [325, 345, 370]){ await pausa(650); pe('pointermove', y); }   // 1,95 s en total: más que el límite de 1,2 s
+      const largo = { dedo: bajada('sheetChoice') };
+      pe('pointerup', 370);
+      largo.alSoltar = bajada('sheetChoice'); largo.clases = clases('sheetChoice');
+      await hasta(limpio);
+      const cerca = (a, b) => Math.abs(a - b) < alto * 0.12;
+      assert(Math.abs(corto.dedo - 40) < 1 && corto.retenido && !corto.retenidoDespues && cerca(corto.alSoltar, 40) && corto.clases === 'open' && corto.animado && Math.abs(corto.fin) < 1
+        && Math.abs(largo.dedo - 70) < 1 && cerca(largo.alSoltar, 70) && largo.clases === 'cerrando' && limpio(),
+        'B1: el arrastre sigue al dedo sin que el navegador tome el gesto; si no alcanza a cerrar vuelve animado, si cierra sale desde el dedo, y uno lento (más de 1,2 s) no se cancela solo',
+        JSON.stringify({ alto, corto, largo, restos: restos() }));
+
+      // (8) Abrir y cerrar rápido, y elegir → otra hoja en el mismo toque: sin restos.
+      for(let i = 0; i < 20; i++){ win.openSheet('sheetConfig'); await pausa(i * 13 % 60); win.closeSheet('sheetConfig'); await pausa(i * 7 % 40); }
+      win.openSheet('sheetChoice'); $('choiceGasto').click();
+      const relevo = [clases('sheetChoice'), clases('sheetGasto')].join();
+      await hasta(() => clases('sheetChoice') === 'ninguna');
+      const queda = [...d.querySelectorAll('.sheet-overlay.open')].map(o => o.id).join();
+      win.closeSheet('sheetGasto'); await hasta(limpio);
+      assert(relevo === 'cerrando,open' && queda === 'sheetGasto' && limpio(),
+        'B1: 20 aperturas y cierres rápidos y elegir → Nuevo gasto no dejan .cerrando, inert, animaciones, z-index ni transform',
+        JSON.stringify({ relevo, queda, restos: restos() }));
+    }catch(e){
+      assert(false, 'B1: excepción durante las pruebas del movimiento de las hojas', e && e.stack || String(e));
+    }finally{
+      try{
+        cerrar();
+        delete $('sheetChoice').querySelector('.sheet').animate;
+        win.prefersReducedMotion = reducidoOrig;
+        iframe.style.cssText = 'display:none'; win.syncDeskLayout();
+        abiertasAntes.forEach(id => win.openSheet(id));
       }catch(_){}
     }
   }

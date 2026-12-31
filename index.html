@@ -2,7 +2,7 @@
 <html lang="es" class="arrancando">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-oYoBZ4xjcs+iFLJx4VpYP6sgUw2ioAgNZW/JG9XoLTQ=' 'sha256-e+TQNa7dHWmxlA4oKPIBPmpIfAdifrchLVRnPzXQoI8=' 'sha256-PO0ZIAZ19vFXMVU0oMfbnWfbZGuXYqMZvelQo/hvgvA='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.googleusercontent.com; font-src 'self'; connect-src 'self' https://ekavuxaznjbvrzpxtslz.supabase.co wss://ekavuxaznjbvrzpxtslz.supabase.co; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-oYoBZ4xjcs+iFLJx4VpYP6sgUw2ioAgNZW/JG9XoLTQ=' 'sha256-Y764Ve9vvo6e3r9yLR9fCvrzGaOZopmi2LO3fKy3O38=' 'sha256-YcQCcM5K7oV0AsSYO+RFKOtrnVOvOgjvW8MSI7yWZww='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.googleusercontent.com; font-src 'self'; connect-src 'self' https://ekavuxaznjbvrzpxtslz.supabase.co wss://ekavuxaznjbvrzpxtslz.supabase.co; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-src 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script>
 /* Hotfix iOS H1: iOS/iPadOS amplía la página al enfocar un campo y, con el zoom de
@@ -137,7 +137,7 @@ html,body{
    .sheet-overlay. El overlay es position:fixed y en iOS Safari el `zoom` sobre un
    elemento fixed —sobre todo si contiene un hijo con overflow, como .sheet— se
    ignora o rompe el layout (bug conocido de WebKit; en Chrome/Blink sí funciona).
-   .sheet está en flujo normal (position:static), igual que #app, y sí responde al
+   .sheet está en flujo normal (position:relative), igual que #app, y sí responde al
    zoom en todos los motores. La compensación de max-height va más abajo, en .sheet. */
 #app{ zoom: var(--font-scale, 1); }
 .sheet{ zoom: var(--font-scale, 1); }
@@ -1102,14 +1102,20 @@ a.nb-ghost{text-decoration:none;}
 
 /* ---------- MODALS / SHEETS ---------- */
 .sheet-overlay{
-  position:fixed; inset:0; background:var(--scrim); display:none; align-items:flex-end;
-  z-index:50; backdrop-filter:blur(2px);
+  position:fixed; inset:0; display:none; align-items:flex-end;
+  z-index:50;
   /* Reserva la franja de la barra de estado / notch: aunque un sheet llegue a su
      alto máximo, el layout flex-end nunca lo mete debajo de ella. */
   padding-top:env(safe-area-inset-top);
 }
-.sheet-overlay.open{display:flex; animation:fadeIn2 .2s ease;}
-@keyframes fadeIn2{from{opacity:0;} to{opacity:1;}}
+/* .open: abierta (única fuente de verdad). .cerrando: ya cerrada, solo termina de salir de la
+   pantalla; no recibe toques. La entrada, la salida y el arrastre los anima moverHoja() (JS). */
+.sheet-overlay.open, .sheet-overlay.cerrando{display:flex;}
+.sheet-overlay.cerrando{pointer-events:none;}
+/* El fondo va aparte para que se desvanezca sin volver translúcida a la hoja. */
+.sheet-overlay::before{
+  content:""; position:absolute; inset:0; background:var(--scrim); backdrop-filter:blur(2px);
+}
 .sheet{
   background:var(--surface); width:100%; max-width:480px; margin:0 auto;
   border-radius:22px 22px 0 0; padding:10px 20px calc(24px + env(safe-area-inset-bottom));
@@ -1126,10 +1132,11 @@ a.nb-ghost{text-decoration:none;}
      --font-scale para que el alto RENDERIZADO siga siendo el alto visible real
      (a font-scale=1 la división es /1: idéntico al comportamiento anterior). */
   max-height:calc((var(--app-vh, 88vh) - env(safe-area-inset-top) - 20px) / var(--font-scale, 1));
-  overflow-y:auto; overflow-x:clip; transform:translateY(100%); transition:transform .28s cubic-bezier(.32,.72,0,1);
+  overflow-y:auto; overflow-x:clip;
+  /* Sobre el fondo (::before), y referencia de sus elementos absolutos (antes lo era por el transform). */
+  position:relative;
   touch-action:pan-y pinch-zoom;
 }
-.sheet-overlay.open .sheet{transform:translateY(0);}
 .sheet-handle{width:36px; height:4px; background:var(--border); border-radius:4px; margin:6px auto 16px;}
 .sheet h2{font-size:21px; font-weight:500; margin:0 0 18px; color:var(--cream);}
 /* Párrafo explicativo bajo el título de un sheet. Antes se repetía como estilo
@@ -5655,11 +5662,9 @@ function cerrarDeskAddMenu(devolverFoco){
 (function initSwipeGestures(){
   const appEl = document.getElementById('app');
 
-  // Quita cualquier estilo inline que un arrastre haya dejado a medias.
-  function resetSheetVisual(sheet){
-    if(!sheet) return;
-    sheet.style.transition = '';
-    sheet.style.transform = '';
+  // Arrastre que no cerró la hoja: la devuelve a su lugar (al cerrarla ya lo limpió moverHoja).
+  function resetSheetVisual(ov){
+    if(ov._arrastre) moverHoja(ov, ov._arrastre, HOJA_EN_SU_LUGAR, HOJA_MS_SALIDA);
   }
 
   /* --- Swipe horizontal: cambia de pestaña (contenido) o de mes (selector de mes) ---
@@ -5714,14 +5719,21 @@ function cerrarDeskAddMenu(devolverFoco){
     if(ov.hasAttribute('data-nodismiss')) return;   // Tanda L1: sheet de elección obligatoria — sin swipe-down
     const sheet = ov.querySelector('.sheet');
     if(!sheet) return;
-    let vId=null, vy0=0, vx0=0, vt0=0, curDy=0, vTimer=0, vActive=false;
+    let vId=null, vy0=0, vx0=0, vt0=0, curDy=0, vTimer=0, vActive=false, vBase=null, vEscala=1, vMuestras=[];
 
     function vClear(){
       const had = vId;
-      vId = null; curDy = 0; vActive = false;
+      vId = null; curDy = 0; vActive = false; vBase = null; vMuestras = [];
       if(vTimer){ clearTimeout(vTimer); vTimer = 0; }
       if(had !== null){ try { sheet.releasePointerCapture(had); } catch(_){} }
-      resetSheetVisual(sheet);
+      resetSheetVisual(ov);
+    }
+    // Si el dedo queda quieto (o se pierde el fin del gesto), se suelta solo.
+    function vRenovarLimite(){ clearTimeout(vTimer); vTimer = setTimeout(vClear, 1200); }
+    // Velocidad hacia abajo al soltar (px/ms), según los últimos 100 ms y no todo el gesto.
+    function vVelocidad(){
+      const ahora = performance.now(), m = vMuestras.find(x=> ahora - x.t <= 100);
+      return m && ahora > m.t ? (curDy - m.y) / (ahora - m.t) : 0;
     }
 
     // Arranca el seguimiento SIEMPRE que el sheet esté arriba del todo (scrollTop 0),
@@ -5733,33 +5745,49 @@ function cerrarDeskAddMenu(devolverFoco){
       if(e.pointerType !== 'touch') return;
       if(!e.isPrimary){ vClear(); return; }                     // 2º dedo = pellizco (Hotfix H1): no se arrastra
       if(vId !== null) vClear();                                // reset defensivo
-      if(sheet.scrollTop > 0) return;
+      // Con la hoja (o una lista propia dentro de ella) desplazada, el gesto es scroll normal.
+      for(let n = e.target; n && n !== ov; n = n.parentElement) if(n.scrollTop > 0) return;
       vId = e.pointerId; vy0 = e.clientY; vx0 = e.clientX; vt0 = Date.now();
       curDy = 0; vActive = false;
-      vTimer = setTimeout(vClear, 1200);
+      vRenovarLimite();
     });
     sheet.addEventListener('pointermove', e=>{
       if(vId === null || e.pointerId !== vId) return;
+      if(!ov.classList.contains('open')){ vClear(); return; }   // se cerró a mitad del gesto
+      vRenovarLimite();
       const dy = e.clientY - vy0, dx = e.clientX - vx0;
       if(!vActive){
         // Gesto hacia arriba o claramente horizontal: soltamos, que el navegador scrollee.
         if(dy < -4 || (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 12)){ vClear(); return; }
         if(dy < 6) return;                                      // slop: aún no es arrastre
         vActive = true;
-        sheet.style.transition = 'none';
+        vBase = posicionHoja(ov) || HOJA_EN_SU_LUGAR;           // tomada a mitad de una animación: sigue desde ahí
+        soltarMovimiento(ov);
+        // El `zoom` del tamaño de letra también escala el transform: se descuenta para seguir al dedo.
+        vEscala = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--font-scale')) || 1;
         try { sheet.setPointerCapture(vId); } catch(_){}
       }
       curDy = Math.max(0, dy);
-      sheet.style.transform = `translateY(${curDy}px)`;
+      vMuestras.push({ t: performance.now(), y: curDy });
+      if(vMuestras.length > 30) vMuestras.shift();
+      ov._arrastre = { px: vBase.px + curDy / vEscala, pc: vBase.pc, op: 1 };
+      sheet.style.transform = transformHoja(ov._arrastre);
     });
+    // touch-action:pan-y deja que el navegador tome el gesto vertical para desplazar: a los pocos
+    // px manda pointercancel y la hoja deja de seguir al dedo. Con el arrastre activo se le niega.
+    sheet.addEventListener('touchmove', e=>{ if(vActive && e.cancelable) e.preventDefault(); }, { passive:false });
     function endDrag(e){
       if(vId === null || (e && e.pointerId !== vId)) return;
       const dt = Date.now() - vt0;
       const vel = dt > 0 ? curDy / dt : 0;                      // px/ms
       // Cierra por distancia (más permisivo: 55px) o por "flick" corto pero rápido.
       const shouldClose = curDy > 55 || (curDy > 22 && vel > 0.3);
+      if(shouldClose){   // cierre del usuario: el foco vuelve al origen (T23)
+        // La salida sigue desde el dedo: lo que falta por bajar, a la velocidad que traía.
+        const v = vVelocidad(), falta = sheet.offsetHeight * vEscala - curDy;
+        dismissSheet(ov, true, v > 0 ? Math.min(HOJA_MS_SALIDA, Math.max(120, falta / v)) : HOJA_MS_SALIDA);
+      }
       vClear();
-      if(shouldClose) dismissSheet(ov, true);   // cierre del usuario: el foco vuelve al origen (T23)
     }
     sheet.addEventListener('pointerup', endDrag);
     sheet.addEventListener('pointercancel', endDrag);
@@ -5861,9 +5889,66 @@ function syncFondoInert(){
     if(n.inert !== debe) n.inert = debe;
   });
 }
-function dismissSheet(el, devolverFoco){
+/* ---- Movimiento de las hojas (Tanda B1) ----
+   Solo visual: .open se pone y se quita de inmediato, y nada espera a la animación. Al cerrar,
+   .cerrando mantiene la hoja dibujada mientras sale. Una posición es {px, pc, op}: translateY
+   de px + pc % del alto de la hoja, y opacidad del fondo. */
+const HOJA_EN_SU_LUGAR = { px: 0, pc: 0, op: 1 }, HOJA_FUERA = { px: 0, pc: 100, op: 0 };
+const HOJA_MS_ENTRADA = 320, HOJA_MS_SALIDA = 220, HOJA_MS_FONDO = 200;
+const HOJA_CURVA = 'cubic-bezier(.32,.72,0,1)';
+function transformHoja(p){ return `translateY(calc(${p.px}px + ${p.pc}%))`; }
+// Dónde está dibujada ahora (arrastre o animación en curso); null si está quieta.
+function posicionHoja(ov){
+  if(ov._arrastre) return ov._arrastre;
+  const m = ov._movimiento;
+  if(!m) return null;
+  // El progreso ya incluye la curva; null = todavía sin tiempo resuelto.
+  const avance = a => a ? (a.effect.getComputedTiming().progress || 0) : 0;
+  const h = avance(m.hoja), f = avance(m.fondo);
+  return { px: m.desde.px + (m.hasta.px - m.desde.px) * h, pc: m.desde.pc + (m.hasta.pc - m.desde.pc) * h,
+    op: m.desde.op + (m.hasta.op - m.desde.op) * f };
+}
+function soltarMovimiento(ov){
+  const m = ov._movimiento;
+  if(!m) return;
+  ov._movimiento = null;
+  clearTimeout(m.respaldo);
+  if(m.hoja) m.hoja.cancel();
+  if(m.fondo) m.fondo.cancel();
+}
+// Lleva la hoja de una posición a otra y llama a `alTerminar`. Sin animación (termina de
+// inmediato) con «reducir movimiento», sin Element.animate o si la hoja no tiene alto.
+function moverHoja(ov, desde, hasta, ms, msFondo = ms, alTerminar){
+  soltarMovimiento(ov);
+  const hoja = ov.querySelector('.sheet');
+  if(ov._arrastre){ ov._arrastre = null; hoja.style.transform = ''; }   // desde aquí manda la animación
+  const m = ov._movimiento = { desde, hasta };
+  const fin = ()=>{
+    if(ov._movimiento !== m) return;   // la reemplazó otro movimiento
+    soltarMovimiento(ov);
+    if(alTerminar) alTerminar();
+  };
+  if(!hoja || prefersReducedMotion() || typeof hoja.animate !== 'function' || !hoja.offsetHeight){ fin(); return; }
+  m.respaldo = setTimeout(fin, ms + 100);   // si onfinish no llega, .cerrando no queda pegada
+  try{
+    m.hoja = hoja.animate([{ transform: transformHoja(desde) }, { transform: transformHoja(hasta) }],
+      { duration: ms, easing: HOJA_CURVA, fill: 'forwards' });
+    m.fondo = ov.animate([{ opacity: desde.op }, { opacity: hasta.op }],
+      { duration: msFondo, easing: 'ease', fill: 'forwards', pseudoElement: '::before' });
+    m.hoja.onfinish = fin;
+  }catch(_){ fin(); }
+}
+function dismissSheet(el, devolverFoco, ms){
   if(!el) return;
-  el.classList.remove('open'); el.style.zIndex = '';
+  if(el.classList.contains('open')){
+    const desde = posicionHoja(el) || HOJA_EN_SU_LUGAR;
+    // .cerrando va antes de moverHoja, que mide la hoja: sin .open ni .cerrando su alto es 0. El
+    // z-index se conserva hasta el final: una hoja apilada no debe quedar detrás de su madre.
+    el.classList.add('cerrando'); el.classList.remove('open');
+    const salida = ms || HOJA_MS_SALIDA;
+    moverHoja(el, desde, HOJA_FUERA, salida, salida, ()=>{ el.classList.remove('cerrando'); el.style.zIndex = ''; });
+    if(el.contains(document.activeElement)) document.activeElement.blur();   // baja el teclado ya
+  }else if(!el.classList.contains('cerrando')) el.style.zIndex = '';
   syncFondoInert();   // antes de devolver el foco: el origen tiene que haber dejado de ser inert
   if(el.hasAttribute('data-desactualizada')){   // T11 · 0b: al reabrirla toma el estado nuevo
     el.removeAttribute('data-desactualizada');
@@ -5871,7 +5956,7 @@ function dismissSheet(el, devolverFoco){
   }
   const origen = el._focoOrigen;
   el._focoOrigen = null;
-  if(devolverFoco && origen && origen.isConnected && origen.offsetParent !== null && typeof origen.focus === 'function'){
+  if(devolverFoco && origen && origen.isConnected && origen.offsetParent !== null && !origen.closest('.cerrando') && typeof origen.focus === 'function'){
     try{ origen.focus({ preventScroll:true }); }catch(_){}
   }
 }
@@ -5879,18 +5964,21 @@ function openSheet(id, focusId){
   const el = document.getElementById(id);
   const abiertos = [...document.querySelectorAll('.sheet-overlay.open')].filter(o=> o !== el);
   const activo = document.activeElement;
-  if(!el.classList.contains('open')) el._focoOrigen = (activo && activo !== document.body && !el.contains(activo)) ? activo : null;
-  el.classList.add('open');
+  const estabaAbierta = el.classList.contains('open');
+  if(!estabaAbierta) el._focoOrigen = (activo && activo !== document.body && !el.contains(activo)) ? activo : null;
+  el.classList.add('open'); el.classList.remove('cerrando');
   // Si ya había otro sheet abierto, este se apila un escalón por encima del más alto.
   // Si es el primero, se limpia cualquier z-index heredado (vuelve a la base 50 del CSS).
   el.style.zIndex = abiertos.length ? (Math.max(50, ...abiertos.map(sheetZ)) + 1) : '';
+  // Reabierta mientras salía: parte desde donde está.
+  if(!estabaAbierta) moverHoja(el, posicionHoja(el) || HOJA_FUERA, HOJA_EN_SU_LUGAR, HOJA_MS_ENTRADA, HOJA_MS_FONDO);
   syncFondoInert();
   if(window.__syncTogglePressed) window.__syncTogglePressed();   // aria-pressed de los toggles del sheet
   if(focusId){
     // Foco síncrono: el sheet ya pasó a display:flex en la línea de arriba (misma
     // tarea), así que no hace falta esperar un frame para que el elemento sea enfocable.
     const f = document.getElementById(focusId);
-    if(f) f.focus();
+    if(f) f.focus({ preventScroll:true });   // la hoja entra desde fuera de la pantalla
   }
 }
 function closeSheet(id){ dismissSheet(document.getElementById(id)); }
@@ -15268,7 +15356,7 @@ document.getElementById('obBody').addEventListener('click', e=>{
   }
   else if(accion === 'meta-otro'){
     openMetaForm(null);
-    document.getElementById('mNombre').focus();
+    document.getElementById('mNombre').focus({ preventScroll:true });
   }
   else if(accion === 'saltar-meta') onboardingAvanzarA(7);
   else if(accion === 'ir-resumen') onboardingFinalizar(true);
@@ -15428,7 +15516,7 @@ function abrirCuenta(focoId){
   openSheet('sheetCuenta');
   // El foco va después de abrir: antes, el overlay estaba en display:none.
   const f = focoId && document.getElementById(focoId);
-  if(f && f.offsetParent !== null) f.focus();
+  if(f && f.offsetParent !== null) f.focus({ preventScroll:true });
 }
 document.getElementById('btnCuentaAvatar').onclick = ()=> abrirCuenta();
 
