@@ -297,6 +297,77 @@ async function runTests(){
     assert(false, 'B3 · F3: excepción en la selección de texto', e && e.stack || String(e));
   }
 
+  // ==================== Tanda C: Resumen, contraste, accesibilidad y letra «Muy grande» ====================
+  // Muestra el iframe con el ancho y la escala pedidos, corre fn y lo deja todo como estaba.
+  const enMarcoC = async (ancho, escala, st, fn) => {
+    const d = win.document, pantalla = win.eval('currentScreen'), antes = win.eval('JSON.stringify(state)');
+    const escalaAntes = d.documentElement.style.getPropertyValue('--font-scale') || '1';
+    try{
+      iframe.style.cssText = `position:absolute; left:-10000px; top:0; width:${ancho}px; height:844px; border:0;`; void win.innerWidth; win.syncDeskLayout();
+      setState(win, st); resetCaches(win); win.aplicarFontScale(escala);
+      win.eval(`currentDate = new Date(${mesRel(0, 1).getTime()});`);
+      win.switchScreen('resumen'); win.renderAll();   // el segundo dibujo escribe las cifras sin el conteo animado
+      return await fn(d);
+    }finally{
+      win.eval('state = ' + antes + ';'); resetCaches(win); win.aplicarFontScale(escalaAntes);
+      win.switchScreen(pantalla); iframe.style.cssText = 'display:none'; win.syncDeskLayout();
+    }
+  };
+  // Ingresos, contado, una cuota pagada, otra pendiente y un aporte, todos del mismo orden de magnitud.
+  const estadoC = base => {
+    const st = fixtureBase(), compra = isoRel(-1, 5);
+    st.incomes.push({ id:'ci', date: isoRel(0, 1), nombre:'Sueldo', amount: base, category:'Sueldo', tipo:'Casual', cuentaId:'acc1' });
+    st.expenses.push({ id:'ce', date: isoRel(0, 1), nombre:'Arriendo', amount: Math.round(base * 0.6), category:'Comida', method:'Efectivo', tipo:'Casual', debtId:null, cuentaId:'acc1' });
+    st.expenses.push({ id:'cf', date: isoRel(0, 1), nombre:'Bus', amount: Math.round(base * 0.2), category:'Transporte', method:'Efectivo', tipo:'Casual', debtId:null, cuentaId:'acc1' });
+    st.debts.push({ id:'cd1', nombre:'Pagada', category:'Salud', purchaseDate: compra, numCuotas: 2, totalAmount: Math.round(base * 0.2) * 2, manualPaidMonthKeys:[mk(mesRel(0, 1))], manualUnpaidMonthKeys:[], cuentaId:'acc1' });
+    st.debts.push({ id:'cd2', nombre:'Pendiente', category:'Salud', purchaseDate: compra, numCuotas: 2, totalAmount: base * 2, manualPaidMonthKeys:[], manualUnpaidMonthKeys:[mk(mesRel(0, 1))], cuentaId:'acc1' });
+    st.goals.push({ id:'cg', nombre:'Meta', target: base * 3, indefinida:false, goalEndMonthKey:null, aportes:[{ id:'ca', fecha: isoRel(0, 1), monto: base, tipo:'manual' }], aporteAutomatico:null, cuentaId:'acc1' });
+    return st;
+  };
+  const filasC = d => {
+    const xs = [...d.querySelectorAll('.balance-item')].map(el => el.getBoundingClientRect());
+    return { filas: [...new Set(xs.map(b => Math.round(b.top)))].map(t => xs.filter(b => Math.round(b.top) === t).length), columnas: new Set(xs.map(b => Math.round(b.left))).size };
+  };
+  try{
+    const medirDona = d => {
+      const t = d.querySelector('.dona-centro-val'), n = (d.querySelector('.dona-seg').getAttribute('d').match(/L([\d.]+),([\d.]+)/)).slice(1).map(Number);
+      const rin = Math.hypot(n[0] - 49, n[1] - 49);   // radio interior real, leído del segmento
+      return { texto: t.textContent, ancho: t.getComputedTextLength(), hueco: rin * 2 - 10, rin, fuente: parseFloat(win.getComputedStyle(t).fontSize) };
+    };
+    const r = {};
+    for(const base of [8888888, 88888888]) r[base] = await enMarcoC(390, '1', estadoC(base), medirDona);
+    r.corta = await enMarcoC(390, '1', estadoC(8888), medirDona);
+    const chicas = [r[8888888], r[88888888]];
+    assert(chicas.map(x => x.texto.replace(/\D/g, '').length).join() === '7,8' && chicas.every(x => x.ancho > 0 && x.ancho <= x.hueco + 0.1 && Math.abs(x.rin - 47 * 0.66) < 0.05)
+      && r.corta.fuente === 12, 'Tanda C · F1: el total de la dona cabe en el hueco con 7 y 8 cifras; uno corto conserva sus 12 px', JSON.stringify(r));
+    // Dibujada con el iframe oculto mide 0: queda en 12 px, y al mostrar el Resumen se ajusta.
+    const oculta = await enMarcoC(390, '1', estadoC(88888888), d => {
+      win.switchScreen('historial'); win.renderResumen();
+      const antes = d.querySelector('.dona-centro-val').style.fontSize;
+      win.switchScreen('resumen'); return { antes, despues: medirDona(d) };
+    });
+    assert(oculta.antes === '' && oculta.despues.fuente < 12 && oculta.despues.ancho <= oculta.despues.hueco + 0.1,
+      'Tanda C · F1: la dona dibujada con el Resumen oculto no se toca y se ajusta al mostrarlo', JSON.stringify(oculta));
+
+    const grid = {};
+    for(const base of [8888888, 88888888]) grid[base] = await enMarcoC(390, '1', estadoC(base), d => ({ ...filasC(d), subs: [...d.querySelectorAll('.v-sub')].filter(x => x.offsetWidth).map(x => x.textContent) }));
+    grid.escritorio = await enMarcoC(1366, '1', estadoC(8888888), filasC);
+    assert([8888888, 88888888].every(b => grid[b].filas.join() === '2,2' && grid[b].columnas === 2 && grid[b].subs.length === 2) && grid.escritorio.filas.join() === '4',
+      'Tanda C · F1: a 390 px las cifras van en dos filas de dos alineadas, también con subtextos; a 1366 px, en una de cuatro', JSON.stringify(grid));
+
+    const fuera = await enMarcoC(360, '1.3', estadoC(88888888), d => {
+      const c = d.querySelector('.balance-card').getBoundingClientRect();
+      return [...d.querySelectorAll('.balance-card .amount, .balance-item .v, .balance-item .v-sub, .balance-card .bx-v, .dona-centro-val')].filter(el => el.getClientRects().length && el.textContent).map(el => {
+        const g = d.createRange(); g.selectNodeContents(el); const b = g.getBoundingClientRect();
+        return { t: el.textContent, ok: b.width > 0 && b.left >= c.left && b.right <= c.right };
+      });
+    });
+    assert(fuera.length >= 9 && fuera.every(x => x.ok), 'Tanda C · F1: a 360 px con letra 1.3 y 8 cifras ninguna cifra sale de la tarjeta', JSON.stringify(fuera));
+  }catch(e){
+    iframe.style.cssText = 'display:none';
+    assert(false, 'Tanda C · F1: excepción en la dona o la tarjeta', e && e.stack || String(e));
+  }
+
   // ==================== A3 · Arranque sin cifras provisorias ni saltos ====================
   try{
     const raiz = win.document.documentElement;

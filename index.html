@@ -2,7 +2,7 @@
 <html lang="es" class="arrancando">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-oYoBZ4xjcs+iFLJx4VpYP6sgUw2ioAgNZW/JG9XoLTQ=' 'sha256-BRK+3yAXb2dEidfY9J6ropGDT86EPes1CwVc3ZvCt5s=' 'sha256-+3JxUjhyYlPwRtGZbaUL+OLu159YHi5tD5xb+t+jYzI=' 'sha256-YcQCcM5K7oV0AsSYO+RFKOtrnVOvOgjvW8MSI7yWZww='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.googleusercontent.com; font-src 'self'; connect-src 'self' https://ekavuxaznjbvrzpxtslz.supabase.co wss://ekavuxaznjbvrzpxtslz.supabase.co; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-oYoBZ4xjcs+iFLJx4VpYP6sgUw2ioAgNZW/JG9XoLTQ=' 'sha256-BRK+3yAXb2dEidfY9J6ropGDT86EPes1CwVc3ZvCt5s=' 'sha256-JUmMeBwrDXNTrb7MEMbm2i3futGDa60wcD8JElCpXtQ=' 'sha256-YcQCcM5K7oV0AsSYO+RFKOtrnVOvOgjvW8MSI7yWZww='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.googleusercontent.com; font-src 'self'; connect-src 'self' https://ekavuxaznjbvrzpxtslz.supabase.co wss://ekavuxaznjbvrzpxtslz.supabase.co; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-src 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script>
 /* Hotfix iOS H1: iOS/iPadOS amplía la página al enfocar un campo y, con el zoom de
@@ -391,7 +391,7 @@ a.nb-ghost{text-decoration:none;}
    ver .balance-head-main más abajo) — si ni siquiera la fila completa (dona ya abajo)
    alcanza para la cifra, que baje a una 2ª línea propia en vez de salirse de la
    tarjeta. overflow-wrap:anywhere no cambia nada cuando el monto sí cabe. */
-.balance-card .amount{font-family:ui-serif,Georgia,serif; font-size:38px; font-weight:500; margin:0 0 14px; color:var(--on-burgundy); overflow-wrap:anywhere;}
+.balance-card .amount{font-family:ui-serif,Georgia,serif; font-size:38px; font-weight:500; margin:0 0 14px; color:var(--on-burgundy); overflow-wrap:anywhere; font-variant-numeric:tabular-nums;}
 .amount.neg{color:#F3D3CE;}
 /* ---------- TANDA R2 · líneas de contexto de la cifra grande (ptos 2 y 3) ----------
    "Saldo mes anterior" y "Cuotas pendientes" con sintaxis pareja: nombre · monto ·
@@ -406,7 +406,7 @@ a.nb-ghost{text-decoration:none;}
 .bx-line .bx-k{font-size:12.5px; color:var(--on-burgundy-dim); flex-shrink:0;}
 .bx-line .bx-end{min-width:0; display:flex; flex-wrap:wrap;
   align-items:baseline; justify-content:flex-start; gap:4px 6px;}
-.bx-line .bx-v{font-size:14px; font-weight:600; color:var(--on-burgundy); white-space:nowrap;}
+.bx-line .bx-v{font-size:14px; font-weight:600; color:var(--on-burgundy); white-space:nowrap; font-variant-numeric:tabular-nums;}
 .bx-line .bx-v.neg{color:#F3D3CE;}
 .bx-tag{font-size:9px; text-transform:uppercase; letter-spacing:.04em; color:var(--on-burgundy-dim);
   border:1px solid rgba(255,255,255,0.3); border-radius:6px; padding:1px 4px; white-space:nowrap;}
@@ -445,12 +445,20 @@ a.nb-ghost{text-decoration:none;}
 .balance-row{display:flex; flex-wrap:wrap; gap:6px; row-gap:12px; align-items:flex-start; margin-top:14px;}
 .balance-item{flex:1; min-width:max-content;}
 .balance-item .k{font-size:12.5px; font-weight:700; letter-spacing:-0.2px; color:var(--on-burgundy-dim); margin:0 0 3px;}
-.balance-item .v{font-size:15px; font-weight:600; color:var(--on-burgundy); margin:0; white-space:nowrap;}
+.balance-item .v{font-size:15px; font-weight:600; color:var(--on-burgundy); margin:0; white-space:nowrap; font-variant-numeric:tabular-nums;}
 /* Desglose "Contado" bajo el mini-total "Gastos" (Tanda O · punto 4): "Gastos" pasa a
    incluir las cuotas del mes; esta línea chica muestra cuánto de ese total es gasto de
    contado (sin cuotas). Mismo patrón visual que .balance-carry-note. */
 .balance-item .v-sub{font-size:10px; font-weight:400; color:var(--on-burgundy-dim); margin:2px 0 0; white-space:normal; line-height:1.25; overflow-wrap:anywhere;}
 :root.hc .balance-item .v-sub{color:#fff;}
+/* Tanda C: en el móvil las cuatro cifras van en dos filas de dos. min-width:max-content sigue
+   mandando si una cifra no cabe en su mitad. .v-sub no aporta ancho (width:0) y ocupa el de su
+   columna: sin eso, un subtexto largo rompería la cuadrícula. */
+@media (max-width:1023.98px){
+  .balance-row{gap:12px 14px;}
+  .balance-item{flex:1 1 calc(50% - 7px);}
+  .balance-item .v-sub{width:0; min-width:100%;}
+}
 /* Color por tipo de movimiento en los mini-totales del Resumen (Corrección Tanda I).
    Tonos aclarados para que se lean sobre el burdeos de la tarjeta. */
 #rIngresos{color:#A7D18C;}   /* ingreso → verde  */
@@ -8827,7 +8835,7 @@ function renderDonaResumen(dona){
     return;
   }
   wrap.style.display = '';
-  const size = 98, cx = size/2, cy = size/2, r = size/2 - 2, rin = r * 0.58;
+  const size = 98, cx = size/2, cy = size/2, r = size/2 - 2, rin = r * 0.66;
   let ang = -Math.PI/2;
   const segs = d.segs.map(s=>{
     const frac = s.value / d.total;
@@ -8846,6 +8854,10 @@ function renderDonaResumen(dona){
   }).join('');
   const centro = `<text x="${cx}" y="${cy+3}" text-anchor="middle" class="dona-centro-val">${money(d.total)}</text>`;
   host.innerHTML = `<svg viewBox="0 0 ${size} ${size}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Gasto por categoría, total ${money(d.total)}">${segs}${centro}</svg>`;
+  // Tanda C: el total no toca el anillo. Con la pantalla oculta el ancho es 0 y no se ajusta;
+  // switchScreen() vuelve a dibujar la dona al mostrarla.
+  const val = host.querySelector('.dona-centro-val'), ancho = val.getComputedTextLength(), hueco = rin * 2 - 10;
+  if(ancho > hueco) val.style.fontSize = (12 * hueco / ancho).toFixed(2) + 'px';
 
   tip.textContent = d.cuadra ? 'Toca un segmento' : `⚠ La dona suma ${money(d.suma)}, no ${money(d.total)}`;
   const els = host.querySelectorAll('.dona-seg');
