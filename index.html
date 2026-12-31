@@ -2,7 +2,7 @@
 <html lang="es" class="arrancando">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-oYoBZ4xjcs+iFLJx4VpYP6sgUw2ioAgNZW/JG9XoLTQ=' 'sha256-BRK+3yAXb2dEidfY9J6ropGDT86EPes1CwVc3ZvCt5s=' 'sha256-aIl7gS5BSBnuamCa52szYK+vLt3Tq6re1YNR0W56SPw=' 'sha256-YcQCcM5K7oV0AsSYO+RFKOtrnVOvOgjvW8MSI7yWZww='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.googleusercontent.com; font-src 'self'; connect-src 'self' https://ekavuxaznjbvrzpxtslz.supabase.co wss://ekavuxaznjbvrzpxtslz.supabase.co; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-oYoBZ4xjcs+iFLJx4VpYP6sgUw2ioAgNZW/JG9XoLTQ=' 'sha256-BRK+3yAXb2dEidfY9J6ropGDT86EPes1CwVc3ZvCt5s=' 'sha256-+3JxUjhyYlPwRtGZbaUL+OLu159YHi5tD5xb+t+jYzI=' 'sha256-YcQCcM5K7oV0AsSYO+RFKOtrnVOvOgjvW8MSI7yWZww='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.googleusercontent.com; font-src 'self'; connect-src 'self' https://ekavuxaznjbvrzpxtslz.supabase.co wss://ekavuxaznjbvrzpxtslz.supabase.co; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-src 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script>
 /* Hotfix iOS H1: iOS/iPadOS amplía la página al enfocar un campo y, con el zoom de
@@ -4406,6 +4406,9 @@ currentDate.setDate(1);
 // el mes navegado en el resto de la app.
 function mesActualReal(){ const d = new Date(); d.setDate(1); return d; }
 let currentScreen = 'resumen';
+// «Atrás» por niveles (Tanda B3): aquí arriba porque openSheet()/switchScreen() pueden correr
+// durante el arranque. La lógica está en navSincronizar().
+let navTimer = 0, navEspera = 0, navSaliendo = 0, navHash = location.hash;
 let hTab = 'gastos';
 let cTab = 'activas';
 let editingExpenseId = null;
@@ -5545,6 +5548,7 @@ function switchScreen(id){
   const prevIdx = SCREEN_ORDER.indexOf(currentScreen);
   const nextIdx = SCREEN_ORDER.indexOf(id);
   currentScreen = id;
+  navSincronizar();
   resetChartViews();   // Tanda Y · pto 1: la vista del gráfico no se recuerda al navegar
   // Al abrir el Resumen se re-dispara el conteo animado de los totales.
   if(id === 'resumen') lastResumenMonthKey = null;
@@ -5979,6 +5983,7 @@ function dismissSheet(el, devolverFoco, ms){
     if(el.contains(document.activeElement)) document.activeElement.blur();   // baja el teclado ya
   }else if(!el.classList.contains('cerrando')) el.style.zIndex = '';
   syncFondoInert();   // antes de devolver el foco: el origen tiene que haber dejado de ser inert
+  navSincronizar();
   if(el.hasAttribute('data-desactualizada')){   // T11 · 0b: al reabrirla toma el estado nuevo
     el.removeAttribute('data-desactualizada');
     el.querySelectorAll('.aviso-otra-pestana').forEach(n => n.remove());
@@ -6002,6 +6007,7 @@ function openSheet(id, focusId){
   // Reabierta mientras salía: parte desde donde está.
   if(!estabaAbierta) moverHoja(el, posicionHoja(el) || HOJA_FUERA, HOJA_EN_SU_LUGAR, HOJA_MS_ENTRADA, HOJA_MS_FONDO);
   syncFondoInert();
+  navSincronizar();
   if(window.__syncTogglePressed) window.__syncTogglePressed();   // aria-pressed de los toggles del sheet
   if(focusId){
     // Foco síncrono: el sheet ya pasó a display:flex en la línea de arriba (misma
@@ -6019,6 +6025,58 @@ document.addEventListener('keydown', e=>{
   const top = sheetTopMost();
   if(top && !top.hasAttribute('data-nodismiss')) dismissSheet(top, true);   // data-nodismiss: elección obligatoria (Tanda L1)
 });
+
+/* ==================== «ATRÁS» POR NIVELES (Tanda B3) ====================
+   Una entrada del historial por nivel: cada hoja abierta suma 1 y estar fuera de Resumen, otro.
+   El nivel de cada entrada va en history.state.teloraNivel (si falta, 0). Así «atrás» cierra la
+   hoja de arriba o vuelve a Resumen, y solo sale de la app cuando no queda nada que cerrar.
+   C4 (pendiente): el botón atrás nativo de Capacitor debe reutilizar esta lógica (history.back()
+   si navNivelApp() > 0), no cerrar hojas por su cuenta. */
+function navNivelApp(){
+  return document.querySelectorAll('.sheet-overlay.open').length + (currentScreen === 'resumen' ? 0 : 1);
+}
+function navNivelEntrada(st){ return (st && Number(st.teloraNivel)) || 0; }
+// Un solo ajuste a los 50 ms: pasar de una hoja a otra en la misma tarea no mueve el historial.
+function navSincronizar(){
+  if(!navTimer) navTimer = setTimeout(()=>{ navTimer = 0; navAjustar(); }, 50);
+}
+function navAjustar(){
+  if(navEspera || navSaliendo) return;   // al liberarse, vuelven a sincronizar
+  navHash = location.hash;
+  const actual = navNivelEntrada(history.state), meta = navNivelApp();
+  if(meta > actual){
+    // Safari limita cuántas veces se puede llamar: si falla, el próximo cambio lo reintenta.
+    try{ for(let n = actual + 1; n <= meta; n++) history.pushState({ ...history.state, teloraNivel: n }, ''); }catch(_){}
+  }else if(meta < actual){
+    navEspera = setTimeout(()=>{ navEspera = 0; navSincronizar(); }, 1000);   // seguro: el popstate no llegó
+    history.go(meta - actual);
+  }
+}
+window.addEventListener('popstate', e=>{
+  const propio = navEspera !== 0;
+  if(propio){ clearTimeout(navEspera); navEspera = 0; }
+  // Al volver de Google, supabase-js vacía el #hash y eso también llega como popstate: no es un «atrás».
+  const hashVaciado = navHash !== '' && location.hash === '';
+  navHash = location.hash;
+  if(!propio && !hashVaciado){
+    const destino = navNivelEntrada(e.state);
+    for(let i = 0; i < 20 && navNivelApp() > destino; i++){   // tope: nunca un ciclo infinito
+      const top = sheetTopMost();
+      if(!top) switchScreen('resumen');
+      else if(top.hasAttribute('data-nodismiss')) break;      // obligatoria: se queda y se repone su entrada
+      else dismissSheet(top, true);
+    }
+  }
+  navSincronizar();
+});
+// Un history.go() pendiente cancelaría una navegación real recién iniciada (cerrar una hoja e ir a
+// Google en la misma tarea). beforeunload también salta con un mailto:, que no descarga la página:
+// por eso se libera solo.
+window.addEventListener('beforeunload', ()=>{
+  clearTimeout(navSaliendo);
+  navSaliendo = setTimeout(()=>{ navSaliendo = 0; navSincronizar(); }, 4000);
+});
+window.addEventListener('pageshow', ()=>{ clearTimeout(navSaliendo); navSaliendo = 0; navSincronizar(); });
 
 /* ==================== A11Y: toggles y tarjetas de opción ==================== */
 // Los .toggle-opt y .choice-card son <div>: se les da semántica de botón, foco por

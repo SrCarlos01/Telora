@@ -185,6 +185,13 @@ async function runTests(){
     renderResultados();
     return;
   }
+  // Con el historial de la pestaña lleno (50), Chrome descarta entradas creadas sin un toque: un
+  // history.go() de la app en un iframe sacaría a esta página a medio correr. Cada corrida suma ~10.
+  if(history.length > 35){
+    assert(false, 'Harness: el historial de esta pestaña está casi lleno; abrir tests.html en una pestaña nueva', `history.length = ${history.length}`);
+    renderResultados();
+    return;
+  }
   instalarRelojPruebas(win);
   // Hashes: cada <script> inline del index.html publicado (fetch: llega intacto, con su CSP) debe
   // tener su 'sha256-…' en script-src. Si no, el navegador lo bloquea y la app queda en blanco.
@@ -6879,6 +6886,36 @@ async function runTests(){
       && te.nueva.antes === ',,false' && !te.nueva.guardado,
       'B2 · F3: configuración sin paleta con un tema antiguo termina en Café (y la clave también); una instalación nueva no la crea',
       JSON.stringify(te && (te.error || { sinPaleta: te.sinPaleta, nueva: te.nueva })));
+
+    // B3 · F1: «atrás» por niveles.
+    const na = await correr(pruebasAtras);
+    const naOk = (cond, label, dato) => {
+      let ok = false; try{ ok = !!na && !na.error && cond(); }catch(_){}
+      assert(ok, 'B3 · F1: ' + label, JSON.stringify(na && (na.error || dato())));
+    };
+    const es = (x, nivel, pantalla, hojas) => x.nivel === nivel && x.app === nivel && x.pantalla === pantalla && x.hojas === hojas;
+    naOk(() => es(na.inicio, 0, 'resumen', '') && es(na.una, 1, 'resumen', 'sheetConfig') && na.dos.nivel === 2 && na.dos.app === 2,
+      'cada hoja abierta suma una entrada del historial (0 → 1 → 2)', () => [na.inicio, na.una, na.dos]);
+    naOk(() => es(na.atras1, 1, 'resumen', 'sheetConfig') && es(na.atras2, 0, 'resumen', ''),
+      'atrás cierra solo la hoja superior; otro atrás cierra la de abajo', () => [na.atras1, na.atras2]);
+    naOk(() => es(na.boton, 0, 'resumen', '') && es(na.escape, 0, 'resumen', ''),
+      'cerrar con el botón o con Escape también baja el historial (no queda un «atrás» muerto)', () => [na.boton, na.escape]);
+    naOk(() => es(na.historial, 1, 'historial', '') && es(na.metas, 1, 'metas', '') && es(na.atrasPantalla, 0, 'resumen', ''),
+      'atrás desde otra pantalla vuelve a Resumen; pasar de Historial a Metas no suma niveles', () => [na.historial, na.metas, na.atrasPantalla]);
+    naOk(() => na.tres.nivel === 3 && es(na.bajada[0], 2, 'historial', 'sheetConfig') && es(na.bajada[1], 1, 'historial', '') && es(na.bajada[2], 0, 'resumen', ''),
+      'Historial → Configuración → Apariencia: tres «atrás» deshacen un nivel cada uno', () => [na.tres, na.bajada]);
+    naOk(() => es(na.choice, 1, 'resumen', 'sheetChoice') && es(na.gasto, 1, 'resumen', 'sheetGasto') && na.movs === 0 && es(na.gastoAtras, 0, 'resumen', ''),
+      'sheetChoice → sheetGasto no suma niveles ni mueve el historial', () => [na.choice, na.gasto, na.movs, na.gastoAtras]);
+    naOk(() => na.obligatoria.every(x => es(x, 1, 'resumen', 'sheetSyncBorradoMasivo')) && es(na.obligatoriaFin, 0, 'resumen', ''),
+      'una hoja obligatoria no se cierra con atrás y su entrada se repone', () => [na.obligatoria, na.obligatoriaFin]);
+    naOk(() => es(na.rapido, 0, 'resumen', ''), 'aperturas y cierres rápidos terminan en nivel 0', () => na.rapido);
+    naOk(() => na.estado === '{"ajeno":7,"teloraNivel":1}' && na.mismaUrl, 'se conserva el resto de history.state y la URL no cambia', () => [na.estado, na.mismaUrl]);
+    naOk(() => es(na.hash, 1, 'resumen', 'sheetConfig') && es(na.hashFin, 0, 'resumen', ''),
+      'vaciar el #hash (vuelta de Google) no cierra la hoja abierta', () => [na.hash, na.hashFin]);
+    naOk(() => es(na.recarga, 0, 'resumen', ''), 'recargar con una hoja abierta deja la app y el historial en nivel 0', () => na.recarga);
+    naOk(() => na.saliendo.nivel === 1 && na.saliendo.app === 0 && es(na.pageshow, 0, 'resumen', '') && es(na.liberado, 0, 'resumen', ''),
+      'con la página saliendo (beforeunload) el historial no se mueve; se iguala con pageshow o a los 4 s', () => [na.saliendo, na.pageshow, na.liberado]);
+    naOk(() => na.navega === 'privacidad.html', 'cerrar una hoja y navegar en la misma tarea no cancela la navegación', () => na.navega);
   }
 
   {
@@ -7719,6 +7756,117 @@ async function pruebasTemaInicial(){
     out.nueva = await abrir({}, null);
     return out;
   }finally{
+    await restaurarLocalStorageSinRecargar(document.getElementById('appFrame').contentWindow, lsAntes);
+  }
+}
+
+// ---- B3 · F1: «atrás» por niveles ----
+// En un iframe propio y con history real. El historial es compartido con esta página: por eso cada
+// caso termina en nivel 0 y nada más navega mientras tanto.
+async function pruebasAtras(){
+  const tick = ms => new Promise(r => setTimeout(r, ms));
+  const lsAntes = {};
+  for(let i = 0; i < localStorage.length; i++){ const k = localStorage.key(i); lsAntes[k] = localStorage.getItem(k); }
+  const f = document.createElement('iframe');
+  f.style.cssText = 'position:absolute; left:-10000px; top:0; width:390px; height:844px; border:0;';
+  const cargar = () => new Promise(res => f.addEventListener('load', async () => {
+    for(let n = 0; n < 250; n++){
+      try{ if(typeof f.contentWindow.navSincronizar === 'function' && f.contentWindow.document.readyState === 'complete') break; }catch(_){}
+      await tick(20);
+    }
+    setTimeout(res, 150);
+  }, { once: true }));
+  const out = {};
+  try{
+    const st = fixtureBase(); st.config.onboardingVisto = true;
+    localStorage.setItem('misfinanzas_data', JSON.stringify(st));
+    let p = cargar(); f.src = 'index.html'; document.body.appendChild(f); await p;
+    let w = f.contentWindow;
+    // Un cierre de mes u otra hoja del arranque no forma parte de estos casos.
+    w.document.querySelectorAll('.sheet-overlay.open').forEach(el => w.dismissSheet(el));
+    const foto = () => ({ nivel: w.navNivelEntrada(w.history.state), app: w.navNivelApp(), pantalla: w.eval('currentScreen'),
+      hojas: [...w.document.querySelectorAll('.sheet-overlay.open')].map(x => x.id).join('+') });
+    const listo = async () => {   // sin ajuste agendado ni popstate propio en camino
+      await tick(20);
+      for(let n = 0; n < 150 && w.eval('navTimer || navEspera'); n++) await tick(20);
+      await tick(20); return foto();
+    };
+    const atras = async () => {
+      const llego = new Promise(r => { w.addEventListener('popstate', r, { once: true }); setTimeout(r, 1500); });
+      w.history.back(); await llego; return listo();
+    };
+    const url = w.location.href;
+    out.inicio = await listo();
+
+    // Abrir, apilar y cerrar.
+    w.document.getElementById('btnConfig').click(); out.una = await listo();
+    w.abrirHojaConfig('cfgHojaApariencia'); out.dos = await listo();
+    out.atras1 = await atras(); out.atras2 = await atras();
+    // Botón y Escape: el historial baja con la hoja (no queda un «atrás» que no hace nada).
+    w.openSheet('sheetConfig'); await listo();
+    w.document.querySelector('#sheetConfig [data-close]').click(); out.boton = await listo();
+    w.openSheet('sheetConfig'); await listo();
+    w.document.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); out.escape = await listo();
+
+    // Pantallas: Historial → Metas es el mismo nivel; atrás vuelve a Resumen.
+    w.switchScreen('historial'); out.historial = await listo();
+    w.switchScreen('metas'); out.metas = await listo();
+    out.atrasPantalla = await atras();
+    w.switchScreen('historial'); w.openSheet('sheetConfig'); w.abrirHojaConfig('cfgHojaApariencia'); out.tres = await listo();
+    out.bajada = [await atras(), await atras(), await atras()];
+
+    // sheetChoice → sheetGasto: ni un pushState ni un go de más.
+    w.document.getElementById('btnAdd').click(); out.choice = await listo();
+    const h = w.history; let movs = 0;
+    h.pushState = function(...a){ movs++; return w.History.prototype.pushState.apply(h, a); };
+    h.go = function(...a){ movs++; return w.History.prototype.go.apply(h, a); };
+    w.document.getElementById('choiceGasto').click(); out.gasto = await listo(); out.movs = movs;
+    delete h.pushState; delete h.go;
+    out.gastoAtras = await atras();
+
+    // Hoja obligatoria: sigue abierta y su entrada se repone, también al insistir.
+    w.openSheet('sheetSyncBorradoMasivo'); await listo();
+    out.obligatoria = [await atras(), await atras()];
+    w.closeSheet('sheetSyncBorradoMasivo'); out.obligatoriaFin = await listo();
+
+    // Aperturas y cierres rápidos, con tiempos que caen antes, durante y después del ajuste.
+    for(const ms of [0, 10, 30, 49, 51, 55, 60, 80, 5, 52, 0, 120]){
+      w.openSheet('sheetConfig'); await tick(ms); w.closeSheet('sheetConfig'); await tick(ms);
+    }
+    out.rapido = await listo();
+
+    // El resto de history.state se conserva y la URL no cambia.
+    w.history.replaceState({ ajeno: 7 }, ''); w.openSheet('sheetConfig'); await listo();
+    out.estado = JSON.stringify(w.history.state); w.closeSheet('sheetConfig'); await listo();
+    out.mismaUrl = w.location.href === url;
+
+    // Vuelta de Google: vaciar el #hash no es un «atrás» y no cierra la hoja abierta.
+    w.history.replaceState(w.history.state, '', '#access_token=x'); w.openSheet('sheetConfig'); await listo();
+    w.location.hash = ''; await tick(80); out.hash = await listo();
+    w.closeSheet('sheetConfig'); out.hashFin = await listo();
+
+    // Recargar con una hoja abierta: la entrada quedó en nivel 1 y la app parte en 0.
+    w.openSheet('sheetConfig'); await listo();
+    p = cargar(); w.location.reload(); await p; w = f.contentWindow;
+    w.document.querySelectorAll('.sheet-overlay.open').forEach(el => w.dismissSheet(el));
+    out.recarga = await listo();
+
+    // Con la página saliendo no se toca el historial (un go() cancelaría la navegación); si al final
+    // no salió (mailto:), se libera sola a los 4 s, o antes con pageshow.
+    w.openSheet('sheetConfig'); await listo();
+    w.closeSheet('sheetConfig'); w.dispatchEvent(new w.Event('beforeunload')); await tick(400); out.saliendo = foto();
+    w.dispatchEvent(new w.Event('pageshow')); out.pageshow = await listo();
+    w.openSheet('sheetConfig'); await listo();
+    w.closeSheet('sheetConfig'); w.dispatchEvent(new w.Event('beforeunload')); await tick(4100); out.liberado = await listo();
+
+    // Cerrar y navegar en la misma tarea: la navegación llega a destino.
+    w.openSheet('sheetConfig'); await listo();
+    const llega = new Promise(r => { f.addEventListener('load', r, { once: true }); setTimeout(r, 5000); });
+    w.closeSheet('sheetConfig'); w.location.href = 'privacidad.html'; await llega; await tick(300);
+    out.navega = f.contentWindow.location.pathname.split('/').pop();
+    return out;
+  }finally{
+    f.remove();
     await restaurarLocalStorageSinRecargar(document.getElementById('appFrame').contentWindow, lsAntes);
   }
 }
