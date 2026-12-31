@@ -1,11 +1,12 @@
 /* MisFinanzas · Service Worker
    ----------------------------------------------------------------------------
    Precache de la app. El HTML de navegación se sirve NETWORK-FIRST. Para la app, la red
-   compite con un límite de tiempo (ESPERA_RED_MS): si no llega a tiempo, falla o responde
-   5xx, se abre la copia guardada, y la respuesta tardía queda en caché para la próxima
-   apertura. Las demás páginas esperan la red sin límite. El resto de los assets,
-   CACHE-FIRST con revalidación en segundo plano, que es lo que permite abrir la app sin
-   conexión. Prueba automática: node tools/prueba_sw.mjs
+   compite con un límite de tiempo (ESPERA_RED_MS) que cubre la descarga completa: si no
+   termina a tiempo, falla, se corta o responde 5xx, se abre la copia guardada, y la
+   respuesta tardía queda en caché para la próxima apertura. Las demás páginas esperan la
+   red sin límite. El resto de los assets, CACHE-FIRST con revalidación en segundo plano,
+   que es lo que permite abrir la app sin conexión.
+   Prueba automática: node tools/prueba_sw.mjs
 
    VERSIÓN (BUILD): el marcador __BUILD__ lo reemplaza GitHub Actions en cada
    despliegue (workflow .github/workflows/pages.yml) por el hash corto del commit.
@@ -24,9 +25,10 @@
 
 const BUILD = '__BUILD__';
 const CACHE = 'misfinanzas-' + BUILD;
-// Cuánto se espera a la red al abrir la app cuando ya hay copia guardada. Sin límite, un
-// servidor que tarda 6 s deja la pantalla en blanco 6 s; con 1,2 s una red normal alcanza
-// a entregar la versión fresca y una lenta no se nota.
+// Cuánto se espera a la red al abrir la app cuando ya hay copia guardada, contando la
+// descarga completa del HTML y no solo el inicio de la respuesta. Sin límite, una red que
+// tarda 6 s deja la app sin poder usarse esos 6 s; con 1,2 s una red normal alcanza a
+// entregar la versión fresca y una lenta no se nota.
 const ESPERA_RED_MS = 1200;
 
 // index.html no carga ExcelJS en el <head>: lo inserta bajo demanda con cargarExcelJS()
@@ -99,7 +101,8 @@ self.addEventListener('fetch', event => {
 
   // --- HTML de navegación: NETWORK-FIRST ---
   // Siempre se intenta la copia fresca. La app, si tiene copia guardada, la espera como
-  // máximo ESPERA_RED_MS; con límite vencido, error de red o 5xx se sirve la copia.
+  // máximo ESPERA_RED_MS, descarga incluida; con límite vencido, error de red, descarga
+  // cortada o 5xx se sirve la copia.
   // Regla: solo la navegación a la APP (raíz del scope o index.html, con cualquier
   // query/hash, p. ej. el regreso del login OAuth) se guarda y se sirve como
   // './index.html'. Otras páginas (tutorial.html, privacidad.html, terminos.html) se
@@ -122,6 +125,14 @@ self.addEventListener('fetch', event => {
     }).catch(() => {}));
 
     if (esApp) {
+      // Entrega la respuesta original recién cuando su cuerpo terminó de bajar (se lee un
+      // clon, hecho antes de cualquier await). Si la descarga se corta, se rechaza.
+      const completa = red.then(async res => {
+        await res.clone().arrayBuffer();
+        return res;
+      });
+      completa.catch(() => {});   // sin copia guardada nadie la espera: no dejar el rechazo suelto
+
       event.respondWith((async () => {
         let guardada;
         try {
@@ -129,13 +140,14 @@ self.addEventListener('fetch', event => {
           guardada = await cache.match('./index.html') || await cache.match('./');
         } catch (_) {}   // caché inaccesible: se sigue como si no hubiera copia
 
+        // Sin copia (primera visita) no hay carrera: la respuesta se muestra a medida que llega.
         if (!guardada) {
           return red.catch(() => new Response('', { status: 504, statusText: 'Sin conexión' }));
         }
 
         let temporizador;
         const limite = new Promise(listo => { temporizador = setTimeout(listo, ESPERA_RED_MS); });
-        const fresca = await Promise.race([red.catch(() => null), limite]);
+        const fresca = await Promise.race([completa.catch(() => null), limite]);
         clearTimeout(temporizador);
         return fresca && fresca.status < 500 ? fresca : guardada;
       })());

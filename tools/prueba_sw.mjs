@@ -27,9 +27,10 @@ process.on('unhandledRejection', e => rechazosSueltos.push(e));
 const vaciar = () => new Promise(r => setImmediate(r));
 
 // Como la real en lo que importa: el cuerpo se lee una sola vez y no se clona ya leído.
+// `descarga` es la promesa de que el cuerpo termine de bajar; los clones la comparten.
 class Respuesta {
-  constructor(cuerpo = '', { status = 200, statusText = '', headers = {}, type = 'default' } = {}) {
-    Object.assign(this, { cuerpo, status, statusText, headers, type, bodyUsed: false });
+  constructor(cuerpo = '', { status = 200, statusText = '', headers = {}, type = 'default', descarga = Promise.resolve() } = {}) {
+    Object.assign(this, { cuerpo, status, statusText, headers, type, descarga, bodyUsed: false });
   }
   get ok() { return this.status >= 200 && this.status < 300; }
   clone() {
@@ -41,9 +42,15 @@ class Respuesta {
     this.bodyUsed = true;
     return this.cuerpo;
   }
+  async arrayBuffer() {
+    const cuerpo = this.leer();
+    await this.descarga;
+    return new TextEncoder().encode(cuerpo).buffer;
+  }
 }
 
-/* red: { ms, status, cuerpo } o { ms, error: true }.
+/* red: { ms, status, cuerpo } o { ms, error: true }. `ms` es lo que tarda en responder;
+   con `descarga` (ms) el cuerpo termina de bajar después, y con `corte: true` se corta ahí.
    copias: { urlAbsoluta: cuerpo } ya guardadas. fallaPut / fallaOpen: caché defectuosa. */
 async function navegar(ruta, { red, copias = {}, fallaPut = false, fallaOpen = false }) {
   let ahora = 0, idTimer = 0;
@@ -56,9 +63,19 @@ async function navegar(ruta, { red, copias = {}, fallaPut = false, fallaOpen = f
     async match(r) { return almacen.get(clave(r))?.clone(); },
     async put(r, res) {
       if (fallaPut) throw new Error('QuotaExceededError');
-      almacen.set(clave(r), new Respuesta(res.leer(), res));
+      const cuerpo = res.leer();
+      await res.descarga;   // como la real: guarda solo si el cuerpo llegó completo
+      almacen.set(clave(r), new Respuesta(cuerpo, res));
     },
     async addAll() {}
+  };
+
+  const bajarCuerpo = () => {
+    if (red.descarga === undefined) return undefined;
+    const descarga = new Promise((ok, mal) => programar(() => red.corte
+      ? mal(new TypeError('network error')) : ok(), red.descarga));
+    descarga.catch(() => {});   // solo cuentan los rechazos que deje sueltos sw.js
+    return descarga;
   };
 
   let fetches = 0;
@@ -75,7 +92,7 @@ async function navegar(ruta, { red, copias = {}, fallaPut = false, fallaOpen = f
       fetches++;
       return new Promise((ok, mal) => programar(() => red.error
         ? mal(new TypeError('Failed to fetch'))
-        : ok(new Respuesta(red.cuerpo ?? 'red', { status: red.status ?? 200, type: 'basic' })), red.ms));
+        : ok(new Respuesta(red.cuerpo ?? 'red', { status: red.status ?? 200, type: 'basic', descarga: bajarCuerpo() })), red.ms));
     },
     setTimeout: programar,
     clearTimeout: id => { timers.delete(id); }
@@ -200,6 +217,32 @@ const casos = [
   ['l', 'la caché no abre: sirve la red, o 504 si tampoco hay red', async () => {
     assert.equal((await navegar('./', { red: { ms: 100 }, fallaOpen: true })).cuerpo, 'red');
     assert.equal((await navegar('./', { red: { ms: 50, error: true }, fallaOpen: true })).status, 504);
+  }],
+  // El límite cubre la descarga completa, no solo el inicio de la respuesta.
+  ['m', 'respuesta rápida, descarga lenta: sirve la copia y guarda la versión completa', async () => {
+    const r = await navegar('./', { red: { ms: 200, descarga: 6000 }, copias: conCopia });
+    assert.equal(r.cuerpo, 'copia');
+    assert.equal(r.ms, LIMITE);
+    assert.equal(r.guardadoAlResponder, 'copia');
+    assert.equal(r.guardado(APP), 'red', 'la versión completa no se guardó');
+    assert.equal(r.fetches, 1);
+  }],
+  ['n', 'descarga cortada antes del límite: sirve la copia y no guarda nada', async () => {
+    const r = await navegar('./', { red: { ms: 200, descarga: 300, corte: true }, copias: conCopia });
+    assert.equal(r.cuerpo, 'copia');
+    assert.equal(r.ms, 500);
+    assert.equal(r.guardado(APP), 'copia');
+    assert.equal(r.fetches, 1);
+  }],
+  ['o', 'sin copia y descarga lenta: entrega la respuesta sin esperar el cuerpo', async () => {
+    const r = await navegar('./', { red: { ms: 200, descarga: 6000 } });
+    assert.equal(r.cuerpo, 'red');
+    assert.equal(r.ms, 200);
+    assert.equal(r.guardado(APP), 'red');
+    // Si además se corta, no debe quedar guardada a medias ni dejar rechazos sueltos.
+    const corte = await navegar('./', { red: { ms: 200, descarga: 300, corte: true } });
+    assert.equal(corte.ms, 200);
+    assert.equal(corte.guardado(APP), undefined);
   }]
 ];
 
