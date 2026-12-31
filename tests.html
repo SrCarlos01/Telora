@@ -383,6 +383,39 @@ async function runTests(){
     assert(false, 'Tanda C · F2: excepción en el contraste', e && e.stack || String(e));
   }
 
+  try{
+    const r = await enMarcoC(390, '1', estadoC(8888888), async d => {
+      const out = { main: {}, mezcla: [], seg: {} };
+      const mezcla = donde => d.querySelectorAll('[role="tab"][aria-pressed]').forEach(el => out.mezcla.push(donde + ': ' + el.outerHTML.slice(0, 80)));
+      const seg = id => { const s = d.getElementById(id); return [s.getAttribute('role'), ...[...s.children].map(b => [b.hasAttribute('role'), b.hasAttribute('aria-selected'), b.getAttribute('aria-pressed'), b.classList.contains('active')].join('/'))].join(' '); };
+      for(const p of ['resumen', 'historial', 'cuotas', 'metas']){
+        win.switchScreen(p);
+        out.main[p] = [...d.querySelectorAll('main, [role="main"]')].filter(el => el.getClientRects().length).map(el => el.id).join();
+        const s = p === 'resumen' ? 'segResumen' : p === 'historial' ? 'segHistorial' : null;
+        if(s){
+          if(p === 'historial') d.querySelector('[data-htab="gastos"]').click();
+          out.seg[s] = seg(s);
+          d.querySelector(`#${s} [data-chartstate="torta"]`).click();
+          await new Promise(z => setTimeout(z, 60));   // syncPressed() corre en el cuadro siguiente al clic
+          out.seg[s + 'Torta'] = seg(s);
+        }
+        mezcla(p);
+      }
+      out.tabs = [...d.querySelectorAll('.segmented[role="tablist"] [role="tab"][aria-selected]')].length;
+      return out;
+    });
+    assert(['resumen', 'historial', 'cuotas', 'metas'].every(p => r.main[p] === 'screen-' + p),
+      'Tanda C · F3: en cada pantalla hay exactamente un role="main" visible, y es el suyo', JSON.stringify(r.main));
+    assert(r.mezcla.length === 0 && r.tabs === 5, 'Tanda C · F3: ningún elemento tiene role="tab" y aria-pressed a la vez; las pestañas de Historial y Cuotas no cambian', JSON.stringify([r.mezcla, r.tabs]));
+    const F = 'false/false/false/false', T = 'false/false/true/true';
+    assert(r.seg.segResumen === ['group', T, F, F].join(' ') && r.seg.segResumenTorta === ['group', F, F, T].join(' ')
+      && r.seg.segHistorial === ['group', T, F].join(' ') && r.seg.segHistorialTorta === ['group', F, T].join(' '),
+      'Tanda C · F3: los selectores de gráfico son un role="group" de botones y aria-pressed sigue a la vista activa', JSON.stringify(r.seg));
+  }catch(e){
+    iframe.style.cssText = 'display:none';
+    assert(false, 'Tanda C · F3: excepción en la accesibilidad', e && e.stack || String(e));
+  }
+
   // ==================== A3 · Arranque sin cifras provisorias ni saltos ====================
   try{
     const raiz = win.document.documentElement;

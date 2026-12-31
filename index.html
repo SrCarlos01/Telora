@@ -2,7 +2,7 @@
 <html lang="es" class="arrancando">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-oYoBZ4xjcs+iFLJx4VpYP6sgUw2ioAgNZW/JG9XoLTQ=' 'sha256-BRK+3yAXb2dEidfY9J6ropGDT86EPes1CwVc3ZvCt5s=' 'sha256-JUmMeBwrDXNTrb7MEMbm2i3futGDa60wcD8JElCpXtQ=' 'sha256-YcQCcM5K7oV0AsSYO+RFKOtrnVOvOgjvW8MSI7yWZww='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.googleusercontent.com; font-src 'self'; connect-src 'self' https://ekavuxaznjbvrzpxtslz.supabase.co wss://ekavuxaznjbvrzpxtslz.supabase.co; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-oYoBZ4xjcs+iFLJx4VpYP6sgUw2ioAgNZW/JG9XoLTQ=' 'sha256-BRK+3yAXb2dEidfY9J6ropGDT86EPes1CwVc3ZvCt5s=' 'sha256-6TaLEZPpkyZHw9mDroY+GeYYGLLWI6brxvBktPAew1I=' 'sha256-YcQCcM5K7oV0AsSYO+RFKOtrnVOvOgjvW8MSI7yWZww='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.googleusercontent.com; font-src 'self'; connect-src 'self' https://ekavuxaznjbvrzpxtslz.supabase.co wss://ekavuxaznjbvrzpxtslz.supabase.co; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-src 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script>
 /* Hotfix iOS H1: iOS/iPadOS amplía la página al enfocar un campo y, con el zoom de
@@ -2583,7 +2583,9 @@ button:active{ transform:scale(0.93); }
   </div>
 
   <!-- RESUMEN -->
-  <div class="screen active" id="screen-resumen">
+  <!-- role="main" va en cada pantalla (solo una visible a la vez): un <main> que las envolviera
+       rompería syncDeskLayout(), que inserta el mes y la cuenta antes de #screen-resumen. -->
+  <div class="screen active" id="screen-resumen" role="main">
     <!-- T23: invitación a crear cuenta (sin sesión y con 20+ registros). Se muestra una sola
          vez y la reparte arbitrarAvisos() con las demás barras: como máximo una a la vez. -->
     <div class="notice-bar invitacion-cuenta" id="invitacionCuenta" role="region" aria-label="Invitación a crear una cuenta" hidden>
@@ -2641,7 +2643,7 @@ button:active{ transform:scale(0.93); }
     </div>
     <div class="resumen-toprow">
       <div class="racha-registro-wrap" id="rRachaRegistro"></div>
-      <div class="toggle-row seg-chart" id="segResumen" role="tablist" aria-label="Vista del gráfico"></div>
+      <div class="toggle-row seg-chart" id="segResumen" role="group" aria-label="Vista del gráfico"></div>
     </div>
     <div id="rRachaRegistroRota"></div>
     <p class="section-title">Gasto por categoría</p>
@@ -2652,7 +2654,7 @@ button:active{ transform:scale(0.93); }
   </div>
 
   <!-- HISTORIAL -->
-  <div class="screen" id="screen-historial">
+  <div class="screen" id="screen-historial" role="main">
     <div class="segmented" role="tablist" aria-label="Filtrar historial">
       <button class="active" data-htab="gastos" role="tab" aria-selected="true">Gastos</button>
       <button data-htab="ingresos" role="tab" aria-selected="false">Ingresos</button>
@@ -2680,7 +2682,7 @@ button:active{ transform:scale(0.93); }
       </div>
       <div class="hist-controls-btns">
         <button class="chart-toggle" id="tgHistorialDetalle" type="button" aria-pressed="false"></button>
-        <div class="toggle-row seg-chart" id="segHistorial" role="tablist" aria-label="Vista del gráfico"></div>
+        <div class="toggle-row seg-chart" id="segHistorial" role="group" aria-label="Vista del gráfico"></div>
       </div>
     </div>
     <p class="hist-credito-nota" id="hCreditoNota" style="display:none;"></p>
@@ -2744,7 +2746,7 @@ button:active{ transform:scale(0.93); }
   </div>
 
   <!-- CUOTAS -->
-  <div class="screen" id="screen-cuotas">
+  <div class="screen" id="screen-cuotas" role="main">
     <div class="segmented" role="tablist" aria-label="Filtrar cuotas">
       <button class="active" data-ctab="activas" role="tab" aria-selected="true">Activas</button>
       <button data-ctab="pagadas" role="tab" aria-selected="false">Pagadas</button>
@@ -2753,7 +2755,7 @@ button:active{ transform:scale(0.93); }
   </div>
 
   <!-- METAS -->
-  <div class="screen" id="screen-metas">
+  <div class="screen" id="screen-metas" role="main">
     <button class="btn-primary metas-add" id="btnNuevaMeta">+ Nueva meta</button>
     <button class="chart-toggle" id="tgMetas"></button>
     <div id="mList"></div>
@@ -14023,7 +14025,7 @@ function renderChartSeg(screen){
     box.dataset.key = key;
     box.innerHTML = states.map(st=>{
       const [ic, lbl] = CHART_SEG_OPTS[st] || CHART_SEG_OPTS.lista;
-      return `<button type="button" class="toggle-opt" data-chartstate="${st}" role="tab"`
+      return `<button type="button" class="toggle-opt" data-chartstate="${st}"`
         + ` aria-label="Ver ${lbl}" title="Ver ${lbl}">${icon(ic)}</button>`;
     }).join('');
     box.querySelectorAll('[data-chartstate]').forEach(btn=>{
@@ -14037,7 +14039,7 @@ function renderChartSeg(screen){
   box.querySelectorAll('[data-chartstate]').forEach(btn=>{
     const on = btn.dataset.chartstate === cur;
     btn.classList.toggle('active', on);
-    btn.setAttribute('aria-selected', on ? 'true' : 'false');
+    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
   });
 }
 // La vista del gráfico dura solo mientras el usuario permanece en ella sin navegar.
