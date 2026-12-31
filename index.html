@@ -159,6 +159,11 @@ html,body{
 .sheet{ zoom: var(--font-scale, 1); }
 h1,h2,h3,.serif{font-family:ui-serif,Georgia,"Iowan Old Style","Times New Roman",serif;}
 button{font-family:inherit;}
+/* Tanda B3: mantener apretado un control no selecciona su rótulo ni abre el menú de iOS. Montos,
+   nombres, descripciones y campos siguen seleccionables (las filas de movimientos son <div>). */
+button, summary, [role="button"], .navbar, .toggle-opt, .chip{
+  -webkit-user-select:none; user-select:none; -webkit-touch-callout:none;
+}
 ::-webkit-scrollbar{display:none;}
 
 .icon{

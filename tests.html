@@ -276,6 +276,27 @@ async function runTests(){
     assert(false, 'B3 · F2: excepción en las zonas táctiles', e && e.stack || String(e));
   }
 
+  // ==================== B3 · F3: selección de texto ====================
+  try{
+    const d = win.document, st = fixtureBase();
+    st.expenses.push({ id:'s1', date: isoRel(0, 2), nombre:'Pan', amount: 1234, category:'Comida', method:'Efectivo', description:'nota', tipo:'Casual', debtId:null, cuentaId:'acc1' });
+    iframe.style.cssText = 'position:absolute; left:-10000px; top:0; width:390px; height:844px; border:0;'; void win.innerWidth;
+    const pantallaAntes = win.eval('currentScreen'), us = el => el ? win.getComputedStyle(el).userSelect : 'no existe';
+    let no, si;
+    try{
+      setState(win, st); resetCaches(win); win.eval(`currentDate = new Date(${mesRel(0, 1).getTime()});`);
+      win.switchScreen('historial');
+      no = ['#btnConfig', '.nav-btn', '.navbar', 'summary', '.toggle-opt', '.choice-card[role="button"]'].map(q => q + ':' + us(d.querySelector(q)));
+      si = ['.list-item', '.list-item .li-title-text', '.list-item .li-amount', '.list-item .li-sub'].map(q => q + ':' + us(d.querySelector('#hList ' + q)))
+        .concat(['.balance-card .amount', '#gNombre', '#gMonto', 'textarea'].filter(q => d.querySelector(q)).map(q => q + ':' + us(d.querySelector(q))));
+    }finally{ win.switchScreen(pantallaAntes); iframe.style.cssText = 'display:none'; }
+    assert(no.every(x => x.endsWith(':none')), 'B3 · F3: el texto de botones, pestañas y controles no se selecciona', no.join(' · '));
+    assert(si.length >= 7 && si.every(x => /:(auto|text)$/.test(x)), 'B3 · F3: montos, nombres, descripciones, filas de movimientos y campos siguen seleccionables', si.join(' · '));
+  }catch(e){
+    iframe.style.cssText = 'display:none';
+    assert(false, 'B3 · F3: excepción en la selección de texto', e && e.stack || String(e));
+  }
+
   // ==================== A3 · Arranque sin cifras provisorias ni saltos ====================
   try{
     const raiz = win.document.documentElement;
