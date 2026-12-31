@@ -6368,7 +6368,8 @@ async function runTests(){
 
       // (5) Sin animación: «reducir movimiento», sin Element.animate y hoja sin alto.
       const seco = () => {
-        win.openSheet('sheetChoice'); const a = [clases('sheetChoice'), animaciones(), bajada('sheetChoice')].join('/');
+        // A centésimas: con escala de pantalla fraccionaria (125 %) el alto trae un resto de 0,00003 px.
+        win.openSheet('sheetChoice'); const a = [clases('sheetChoice'), animaciones(), Math.round(bajada('sheetChoice') * 100) / 100].join('/');
         win.closeSheet('sheetChoice'); return `${a} → ${clases('sheetChoice')}/${animaciones()}`;
       };
       const sinAnim = {};
@@ -6429,6 +6430,131 @@ async function runTests(){
         cerrar();
         delete $('sheetChoice').querySelector('.sheet').animate;
         win.prefersReducedMotion = reducidoOrig;
+        iframe.style.cssText = 'display:none'; win.syncDeskLayout();
+        abiertasAntes.forEach(id => win.openSheet(id));
+      }catch(_){}
+    }
+  }
+
+  // ==================== Tanda B2 · Fase 1: guardado inmediato ====================
+  {
+    const d = win.document, $ = id => d.getElementById(id);
+    const pausa = ms => new Promise(r => setTimeout(r, ms));
+    const hasta = async (cond, tope = 1500) => { for(let t = 0; t < tope && !cond(); t += 20) await pausa(20); return !!cond(); };
+    const stOrig = win.eval('JSON.stringify(state)'), pantallaOrig = win.eval('currentScreen'), fechaOrig = win.eval('currentDate.getTime()');
+    const onbOrig = win.eval('JSON.stringify([onboardingActivo, onboardingPaso, hTab])');
+    const abiertasAntes = [...d.querySelectorAll('.sheet-overlay.open')].map(o => o.id);
+    const orig = { saveState: win.saveState, reducido: win.prefersReducedMotion, loop: win.onboardingLoopGuardado };
+    const cerrar = () => [...d.querySelectorAll('.sheet-overlay.open')].forEach(o => win.closeSheet(o.id));
+    const residuos = () => d.querySelectorAll('.btn-flash-ok, .reteniendo, .cerrando, .btn-check-icon').length;
+    const n = col => win.eval(`state.${col}.length`);
+    const casos = {
+      gasto:  { btn: 'btnSaveGasto', hoja: 'sheetGasto', col: 'expenses', llenar(){
+        win.openGastoForm(null); $('gNombre').value = 'B2 gasto'; win.setMonto('gMonto', 1200); $('gCategoria').value = 'Comida'; $('gMetodo').value = 'Efectivo'; } },
+      ingreso: { btn: 'btnSaveIngreso', hoja: 'sheetIngreso', col: 'incomes', llenar(){
+        win.openIngresoForm(null); $('iNombre').value = 'B2 ingreso'; win.setMonto('iMonto', 3400); $('iFuente').value = 'Sueldo'; } },
+      transferencia: { btn: 'btnSaveTransfer', hoja: 'sheetTransferir', col: 'transfers', llenar(){
+        win.openTransferForm(null); $('tNombre').value = 'B2 transf.'; win.setMonto('tMonto', 500); $('tOrigen').value = 'acc1'; $('tDestino').value = 'acc2'; } }
+    };
+    try{
+      cerrar();
+      iframe.style.cssText = 'position:absolute; left:-10000px; top:0; width:390px; height:844px; border:0;';
+      void win.innerWidth; win.syncDeskLayout();
+      win.prefersReducedMotion = () => false;
+      win.saveState = () => true;                  // sin escrituras reales
+      const st = fixtureBase();
+      st.accounts.push({ id: 'acc2', nombre: 'Ahorro', orden: 1, archivada: false });
+      setState(win, st); resetCaches(win);
+      win.eval(`onboardingActivo = false; hTab = 'todo'; currentDate = new Date(${HOY_PRUEBAS.getTime()});`);
+      win.switchScreen('historial'); win.renderAll();
+      await hasta(() => residuos() === 0);
+
+      // (1) done() corre dentro de la llamada, con el check puesto y los toques retenidos; luego se restaura.
+      win.openGastoForm(null); await pausa(400);
+      const b = $('btnSaveGasto'), texto = b.innerHTML, ov = $('sheetGasto');
+      let llamadas = 0, durante = null;
+      win.flashSaveButton(b, () => { llamadas++; durante = { check: !!b.querySelector('.btn-check-icon'), flash: b.classList.contains('btn-flash-ok'), off: b.disabled, ret: ov.classList.contains('reteniendo') }; });
+      const sincrono = llamadas;
+      win.closeSheet('sheetGasto');
+      const toques = win.getComputedStyle(ov).pointerEvents;
+      await pausa(450);
+      assert(sincrono === 1 && llamadas === 1 && durante.check && durante.flash && durante.off && durante.ret && toques === 'auto'
+        && b.innerHTML === texto && !b.disabled && residuos() === 0 && !ov.classList.contains('cerrando'),
+        'B2 · F1: flashSaveButton llama a done() de forma síncrona y una vez; mientras la hoja sale retiene los toques y al final el botón recupera texto y estado',
+        JSON.stringify({ sincrono, llamadas, durante, toques, texto: b.innerHTML === texto, off: b.disabled, residuos: residuos() }));
+
+      // (2) Si otro código cambió el texto durante el destello, no se pisa.
+      win.openGastoForm(null); win.flashSaveButton(b, () => { b.textContent = 'Otro texto'; });
+      await pausa(350);
+      const conservado = b.textContent; b.innerHTML = texto; cerrar(); await hasta(() => residuos() === 0);
+      assert(conservado === 'Otro texto' && !b.disabled, 'B2 · F1: si el texto del botón cambió durante el destello, la restauración no lo pisa', conservado);
+
+      // (3) Doble toque: un solo registro en los tres formularios, visible ya en el Historial.
+      for(const [nombre, c] of Object.entries(casos)){
+        const antes = n(c.col), boton = $(c.btn), txt = boton.innerHTML;
+        c.llenar(); await pausa(380);
+        boton.click();
+        const trasUno = { n: n(c.col), abierta: $(c.hoja).classList.contains('open') };
+        boton.click(); await pausa(60); boton.click();
+        await pausa(400);
+        const otras = [...d.querySelectorAll('.sheet-overlay.open')].map(o => o.id).join();
+        const enLista = $('hList').textContent.includes({ gasto: 'B2 gasto', ingreso: 'B2 ingreso', transferencia: 'B2 transf.' }[nombre]);
+        assert(trasUno.n === antes + 1 && !trasUno.abierta && n(c.col) === antes + 1 && otras === '' && enLista
+          && boton.innerHTML === txt && !boton.disabled && residuos() === 0,
+          `B2 · F1: doble toque en Guardar (${nombre}) crea un solo registro, cierra en el acto y el botón queda como estaba`,
+          JSON.stringify({ antes, trasUno, final: n(c.col), otras, enLista, off: boton.disabled, residuos: residuos() }));
+      }
+
+      // (4) Onboarding: los pasos 2 y 5 llaman una vez a onboardingLoopGuardado.
+      const loop = {};
+      for(const [paso, c] of [[2, casos.ingreso], [5, casos.gasto]]){
+        let veces = 0; win.onboardingLoopGuardado = () => { veces++; };
+        win.eval(`onboardingActivo = true; onboardingPaso = ${paso};`);
+        c.llenar(); if(paso === 5) win.setMonto('gMonto', 7777);   // distinto del anterior: sin aviso de duplicado
+        await pausa(380); $(c.btn).click(); $(c.btn).click(); await pausa(400);
+        loop[paso] = veces;
+      }
+      win.onboardingLoopGuardado = orig.loop; win.eval('onboardingActivo = false;');
+      assert(loop[2] === 1 && loop[5] === 1, 'B2 · F1: los pasos 2 y 5 del onboarding llaman exactamente una vez a onboardingLoopGuardado', JSON.stringify(loop));
+
+      // (5) Alta en bloque del Paso 4: 5 fijos = 5 registros con ids distintos, sin tocar el botón oculto.
+      cerrar(); await hasta(() => residuos() === 0);
+      setState(win, st); resetCaches(win);
+      const items = [0, 1, 2, 3, 4].map(i => ({ idx: i, nombre: 'Fijo ' + i, categoria: 'Comida', monto: 1000 + i }));
+      let fines = 0; win.__b2Items = items; win.__b2Fin = () => { fines++; };
+      win.eval('onboardingFijosCreados = new Map(); onboardingCrearGastosFijosSecuencial(window.__b2Items, window.__b2Fin);');
+      await hasta(() => fines > 0); await pausa(50);
+      const g = win.eval('state.expenses.map(e => [e.id, e.nombre, e.amount, e.tipo])');
+      const ids = new Set(g.map(x => x[0])), mapa = new Set(win.eval('[...onboardingFijosCreados.values()]'));
+      win.eval('onboardingFijosCreados = new Map();'); delete win.__b2Items; delete win.__b2Fin;
+      assert(fines === 1 && g.length === 5 && ids.size === 5 && mapa.size === 5 && [...mapa].every(i => ids.has(i))
+        && g.every((x, i) => x[1] === 'Fijo ' + i && x[2] === 1000 + i && x[3] === 'Fijo') && residuos() === 0 && b.innerHTML === texto && !b.disabled,
+        'B2 · F1: 5 gastos fijos en bloque crean 5 registros con ids distintos, en orden, y el botón oculto queda intacto',
+        JSON.stringify({ fines, g, mapa: [...mapa], residuos: residuos() }));
+
+      // (6) Reducir movimiento: inmediato y sin clases residuales.
+      win.prefersReducedMotion = () => true;
+      casos.ingreso.llenar();
+      const antesR = n('incomes'), bi = $('btnSaveIngreso'), ti = bi.innerHTML; bi.click();
+      assert(n('incomes') === antesR + 1 && !$('sheetIngreso').classList.contains('open') && residuos() === 0 && !d.querySelector('.row-new')
+        && bi.innerHTML === ti && !bi.disabled,
+        'B2 · F1: con «reducir movimiento» guardar cierra en el acto y no deja clases residuales', JSON.stringify({ antesR, n: n('incomes'), residuos: residuos() }));
+
+      // (7) La fila nueva espera a que la hoja se retire.
+      const sonda = d.createElement('div'); sonda.className = 'list-item row-new'; d.body.appendChild(sonda);
+      const ce = win.getComputedStyle(sonda), an = [ce.animationName, ce.animationDelay, ce.animationFillMode].join(); sonda.remove();
+      if(win.matchMedia('(prefers-reduced-motion: reduce)').matches) noAplica('B2 · F1: retardo de .row-new', 'el equipo tiene «reducir movimiento»', 'N/A');
+      else assert(an === 'rowIn,0.14s,backwards', 'B2 · F1: .row-new entra con 140 ms de retardo y fill backwards', an);
+    }catch(e){
+      assert(false, 'B2 · F1: excepción durante las pruebas del guardado inmediato', e && e.stack || String(e));
+    }finally{
+      try{
+        win.prefersReducedMotion = () => true; cerrar();
+        win.saveState = orig.saveState; win.onboardingLoopGuardado = orig.loop;
+        const [oa, op, tab] = JSON.parse(onbOrig);
+        win.eval('state = ' + stOrig + `; currentDate = new Date(${fechaOrig}); onboardingActivo = ${oa}; onboardingPaso = ${op}; hTab = '${tab}'; lastCreatedMovementId = null;`);
+        resetCaches(win); win.switchScreen(pantallaOrig); win.renderAll();
+        win.prefersReducedMotion = orig.reducido;
         iframe.style.cssText = 'display:none'; win.syncDeskLayout();
         abiertasAntes.forEach(id => win.openSheet(id));
       }catch(_){}

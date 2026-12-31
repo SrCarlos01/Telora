@@ -2,7 +2,7 @@
 <html lang="es" class="arrancando">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-oYoBZ4xjcs+iFLJx4VpYP6sgUw2ioAgNZW/JG9XoLTQ=' 'sha256-Y764Ve9vvo6e3r9yLR9fCvrzGaOZopmi2LO3fKy3O38=' 'sha256-YcQCcM5K7oV0AsSYO+RFKOtrnVOvOgjvW8MSI7yWZww='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.googleusercontent.com; font-src 'self'; connect-src 'self' https://ekavuxaznjbvrzpxtslz.supabase.co wss://ekavuxaznjbvrzpxtslz.supabase.co; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-oYoBZ4xjcs+iFLJx4VpYP6sgUw2ioAgNZW/JG9XoLTQ=' 'sha256-sy1rqpSyMs3t/qKEgJxGWnYxjFblMDhUFrrDnfR1V4w=' 'sha256-YcQCcM5K7oV0AsSYO+RFKOtrnVOvOgjvW8MSI7yWZww='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.googleusercontent.com; font-src 'self'; connect-src 'self' https://ekavuxaznjbvrzpxtslz.supabase.co wss://ekavuxaznjbvrzpxtslz.supabase.co; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-src 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script>
 /* Hotfix iOS H1: iOS/iPadOS amplía la página al enfocar un campo y, con el zoom de
@@ -1109,9 +1109,12 @@ a.nb-ghost{text-decoration:none;}
   padding-top:env(safe-area-inset-top);
 }
 /* .open: abierta (única fuente de verdad). .cerrando: ya cerrada, solo termina de salir de la
-   pantalla; no recibe toques. La entrada, la salida y el arrastre los anima moverHoja() (JS). */
+   pantalla; no recibe toques, salvo .reteniendo (recién guardada): ahí los absorbe, para que un
+   segundo toque en «Guardar» no active lo que hay detrás. La entrada, la salida y el arrastre los
+   anima moverHoja() (JS). */
 .sheet-overlay.open, .sheet-overlay.cerrando{display:flex;}
 .sheet-overlay.cerrando{pointer-events:none;}
+.sheet-overlay.cerrando.reteniendo{pointer-events:auto;}
 /* El fondo va aparte para que se desvanezca sin volver translúcida a la hoja. */
 .sheet-overlay::before{
   content:""; position:absolute; inset:0; background:var(--scrim); backdrop-filter:blur(2px);
@@ -1863,7 +1866,7 @@ button:active{ transform:scale(0.93); }
 @keyframes obStepInFwd{ from{ opacity:0; transform:translateX(14px); } to{ opacity:1; transform:translateX(0); } }
 @keyframes obStepInBack{ from{ opacity:0; transform:translateX(-14px); } to{ opacity:1; transform:translateX(0); } }
 
-/* Botón "Guardar": destello + check breve antes de cerrar el formulario. */
+/* Botón "Guardar": destello + check breve mientras se cierra el formulario. */
 .btn-primary.btn-flash-ok{ background:var(--success); }
 .btn-primary .btn-check-icon{ width:22px; height:22px; vertical-align:-6px; animation:btnCheckPop 260ms var(--ease-bounce); }
 @keyframes btnCheckPop{ from{ transform:scale(.3); opacity:0; } to{ transform:scale(1); opacity:1; } }
@@ -1877,8 +1880,9 @@ button:active{ transform:scale(0.93); }
   to{ opacity:0; transform:translateX(-16px); max-height:0;
       padding-top:0; padding-bottom:0; margin-top:0; margin-bottom:0; }
 }
-/* Filas que entran en el Historial al registrar un movimiento nuevo: slide-in sutil. */
-.list-item.row-new{ animation:rowIn var(--dur-base) var(--ease-out); }
+/* Filas que entran en el Historial al registrar un movimiento nuevo: slide-in sutil. El retardo
+   deja que la hoja se retire antes; "backwards" mantiene la fila invisible mientras tanto. */
+.list-item.row-new{ animation:rowIn var(--dur-base) var(--ease-out) 140ms backwards; }
 @keyframes rowIn{ from{ opacity:0; transform:translateY(-8px); } to{ opacity:1; transform:translateY(0); } }
 
 /* Chips (categoría, categorías frecuentes, montos rápidos): micro-bounce al tocarlos. */
@@ -4621,19 +4625,23 @@ function animateCount(el, to, fmt){
   conteosEnCurso.set(el, requestAnimationFrame(tick));
 }
 
-/* ---- Botón "Guardar": destello + check breve, luego continúa (cerrar + render) ---- */
+/* ---- Botón "Guardar": continúa de inmediato (cerrar + render); el check se ve mientras la hoja
+   sale. Hasta que termina de salir, el botón queda deshabilitado y la hoja retiene los toques:
+   un segundo toque no guarda dos veces ni activa lo que hay detrás. ---- */
 function flashSaveButton(btn, done){
-  if(!btn || prefersReducedMotion()){ done(); return; }
-  const orig = btn.innerHTML;
+  if(!btn || prefersReducedMotion() || !btn.offsetParent){ done(); return; }
+  const orig = btn.innerHTML, ov = btn.closest('.sheet-overlay');
   btn.classList.add('btn-flash-ok');
   btn.innerHTML = icon('check', 'btn-check-icon');
   btn.disabled = true;
+  if(ov) ov.classList.add('reteniendo');
   setTimeout(()=>{
     btn.classList.remove('btn-flash-ok');
-    btn.innerHTML = orig;
+    if(btn.querySelector('.btn-check-icon')) btn.innerHTML = orig;   // si no, otro código ya cambió el texto
     btn.disabled = false;
-    done();
-  }, 520);
+    if(ov) ov.classList.remove('reteniendo');
+  }, HOJA_MS_SALIDA + 30);
+  done();
 }
 
 /* ---- Fade-out de una fila antes de que el re-render la quite de la lista ---- */
@@ -15215,9 +15223,9 @@ function onboardingAsegurarCategoria(nombre){
 // Paso 4 (alta en bloque, sin loop visible): reutiliza la función real de guardado
 // de gasto (btnSaveGasto.onclick) para cada ítem marcado, sin abrir openGastoForm
 // (que sí abriría el sheet visualmente). Los campos del sheet oculto se completan a
-// mano y se dispara el guardado real, uno por uno y en serie — nunca en paralelo,
-// porque flashSaveButton anima el mismo botón y una segunda llamada síncrona
-// pisaría su innerHTML "original" a mitad de la animación de la primera.
+// mano y se dispara el guardado real, uno por uno y en serie. No hay que esperar entre
+// uno y otro: con el sheet oculto flashSaveButton no anima el botón y termina en el acto.
+// El setTimeout de 0 ms solo cede el turno al navegador entre registros.
 function onboardingCrearGastosFijosSecuencial(items, onDone){
   let i = 0;
   function siguiente(){
@@ -15243,7 +15251,7 @@ function onboardingCrearGastosFijosSecuencial(items, onDone){
     // el último elemento es el gasto recién creado de este ítem.
     const creado = state.expenses[state.expenses.length - 1];
     onboardingFijosCreados.set(item.idx, creado.id);
-    setTimeout(siguiente, prefersReducedMotion() ? 0 : 550);
+    setTimeout(siguiente, 0);
   }
   siguiente();
 }
