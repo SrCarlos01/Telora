@@ -21,10 +21,12 @@
 <script>
 // Foto del localStorage del origen ANTES de que el iframe cargue index.html: al abrir, la app
 // escribe misfinanzas_metasCheckMk (mes real del último chequeo de metas, Tanda P3) si no está o
-// es de otro mes. Esa clave se restaura al terminar (restaurarMarcaMetas).
+// es de otro mes. Esa clave se restaura al terminar (restaurarMarcaMetas). Lo mismo con
+// telora_ui_tema (Tanda B2), que aplicarPaleta() reescribe cada vez que corre.
 try{
   window.__lsSnapshotAntes = JSON.stringify(Object.keys(localStorage).sort());
   window.__marcaMetasAntes = localStorage.getItem('misfinanzas_metasCheckMk');
+  window.__temaAntes = localStorage.getItem('telora_ui_tema');
 }catch(e){ window.__lsSnapshotAntes = null; }
 </script>
 </head>
@@ -6612,6 +6614,54 @@ async function runTests(){
     }
   }
 
+  // ==================== Tanda B2 · Fase 3: telora_ui_tema ====================
+  {
+    const stOrig = win.eval('JSON.stringify(state)');
+    const leer = () => JSON.parse(localStorage.getItem('telora_ui_tema'));
+    const raiz = win.document.documentElement;
+    try{
+      setState(win, fixtureBase());
+      const pal = win.eval('Object.fromEntries(Object.entries(PALETAS).map(([k, p]) => [k, p.vars]))');
+      // Formato: el <head> solo acepta #RRGGBB; si una paleta usara otro, se perdería en silencio.
+      const raros = Object.entries(pal).flatMap(([k, vs]) => Object.entries(vs).filter(([n, v]) => !/^--[a-z0-9-]+$/.test(n) || !/^#[0-9a-f]{6}$/i.test(v)).map(x => k + x));
+      const mal = [];
+      for(const k of Object.keys(pal)) for(const hc of [false, true]){
+        win.eval(`state.config.altoContraste = ${hc};`); win.aplicarPaleta(k);
+        const t = leer(), nombres = Object.keys(pal[k]);
+        if(t.hc !== hc || Object.keys(t.v).join() !== nombres.join() || nombres.some(n => t.v[n] !== raiz.style.getPropertyValue(n).trim() || (!hc && t.v[n] !== pal[k][n]))) mal.push(k + '/' + hc);
+        if(hc && ['--cream', '--cream-dim', '--gold', '--gold-dim', '--border', '--success', '--danger', '--danger-text'].some(n => t.v[n] === pal[k][n])) mal.push(k + '/hc sin reescribir');
+      }
+      assert(raros.length === 0 && mal.length === 0 && Object.keys(pal).length === 9,
+        'B2 · F3: cambiar la paleta o el alto contraste deja en telora_ui_tema los colores finales (9 paletas × 2), todos #RRGGBB', JSON.stringify({ raros, mal }));
+
+      // Por los controles reales de Apariencia.
+      win.eval('state.config.altoContraste = false;'); win.aplicarPaleta('cafe');
+      const guardarOrig = win.saveState; win.saveState = () => true;
+      let ui;
+      try{
+        win.renderPaletteRow(); win.document.querySelector('[data-palette="indigo"]').click();
+        const t1 = leer(), sw = win.document.getElementById('cfgAltoContraste');
+        sw.checked = true; sw.dispatchEvent(new win.Event('change', { bubbles: true })); const t2 = leer();
+        sw.checked = false; sw.dispatchEvent(new win.Event('change', { bubbles: true })); const t3 = leer();
+        ui = { t1: [t1.v['--bg'], t1.v['--cream'], t1.hc], t2: [t2.v['--bg'], t2.v['--cream'], t2.hc], t3: [t3.v['--bg'], t3.v['--cream'], t3.hc] };
+      }finally{ win.saveState = guardarOrig; }
+      assert(ui.t1.join() === '#0F1119,#ECEBF5,false' && ui.t2.join() === '#0F1119,#FFFFFF,true' && ui.t3.join() === '#0F1119,#ECEBF5,false',
+        'B2 · F3: elegir Índigo y conmutar «Alto contraste» en Apariencia actualiza telora_ui_tema en cada paso', JSON.stringify(ui));
+
+      // Solo de este dispositivo: ni en state, ni en el respaldo, ni en las filas de la nube.
+      const respaldo = await win.buildBackupFile().blob.text();
+      const nube = JSON.stringify([win.filaConfigCompartida('u-b2'), win.filaConfigDispositivo('u-b2', 'd-b2')]);
+      assert(leer() && JSON.parse(respaldo).config.paleta === 'indigo' && ![respaldo, nube, win.eval('JSON.stringify(state)')].some(s => /telora_ui_tema|"hc"|"--/.test(s)),
+        'B2 · F3: telora_ui_tema no aparece en state, en el respaldo exportado ni en las filas de configuración de la nube', `respaldo: ${respaldo.length} caracteres`);
+    }catch(e){
+      assert(false, 'B2 · F3: excepción durante las pruebas del tema guardado', e && e.stack || String(e));
+    }finally{
+      try{
+        win.eval('state = ' + stOrig + '; aplicarPaleta(state.config.paleta || "cafe");'); resetCaches(win); win.renderPaletteRow(); win.renderAltoContrasteRow(); win.renderAll();
+      }catch(_){}
+    }
+  }
+
   // ==================== T11 · un solo dispositivo con dos pestañas (va al final) ====================
   // Dos iframes nuevos de index.html (líder y no líder) con el mismo localStorage y un servidor
   // falso en memoria con las reglas de compare-and-set de M2.
@@ -6813,9 +6863,27 @@ async function runTests(){
       && inst.app.swFalso > 0 && inst.app.cachesFalsas > 0,
       'Bloque 2e: con window.Capacitor.isNativePlatform() true, initDataShieldBanners no deja avisosPendientes.instalar en true y la barra queda oculta',
       JSON.stringify(inst && (inst.error || inst.app)));
+
+    // B2 · F3: arranque real, midiendo el <html> justo al empezar el <body> y al terminar la carga.
+    const te = await correr(pruebasTemaInicial);
+    const CAFE = '#161011,#F3E9DD,false', INDIGO_HC = '#0F1119,#FFFFFF,true';
+    assert(te && !te.error && te.indigoHc.antes === INDIGO_HC && te.indigoHc.fin === INDIGO_HC && te.indigoHc.errores === 0
+      && te.sinTema.antes === ',,false' && te.sinTema.fin === '#0F1119,#ECEBF5,false' && te.sinTema.guardado,
+      'B2 · F3: con Índigo y alto contraste el primer pintado ya sale con esos colores (y sin la clave, la carga la crea para la próxima vez)',
+      JSON.stringify(te && (te.error || { indigoHc: te.indigoHc, sinTema: te.sinTema })));
+    assert(te && !te.error && te.invalidos.length === 8 && te.invalidos.every(x => x.antes === ',,false' && x.extra === '' && x.fin === CAFE && x.errores === 0)
+      && te.parcial.antes === '#0F1119,,false' && te.parcial.errores === 0,
+      'B2 · F3: JSON roto, null, "[]", "5", valores no hexadecimales o nombres inválidos no producen error ni cambian colores; de uno mixto solo entra lo válido',
+      JSON.stringify(te && (te.error || { invalidos: te.invalidos, parcial: te.parcial })));
+    assert(te && !te.error && te.sinPaleta.antes === INDIGO_HC && te.sinPaleta.fin === CAFE && te.sinPaleta.guardado
+      && te.nueva.antes === ',,false' && !te.nueva.guardado,
+      'B2 · F3: configuración sin paleta con un tema antiguo termina en Café (y la clave también); una instalación nueva no la crea',
+      JSON.stringify(te && (te.error || { sinPaleta: te.sinPaleta, nueva: te.nueva })));
   }
 
   {
+    const k = 'telora_ui_tema', antes = window.__temaAntes;
+    if(antes === null) localStorage.removeItem(k); else if(antes !== undefined) localStorage.setItem(k, antes);
     const r = restaurarMarcaMetas();
     assert(r.ok,
       'Harness: el marcador misfinanzas_metasCheckMk que index.html escribe al abrir en el iframe queda en el origen como estaba antes de abrir el harness (ausente o con su valor)',
@@ -7594,6 +7662,62 @@ async function pruebasInstalarNativa(){
   };
   try{
     return { web: await abrir(false), app: await abrir(true) };
+  }finally{
+    await restaurarLocalStorageSinRecargar(document.getElementById('appFrame').contentWindow, lsAntes);
+  }
+}
+
+// ---- B2 · F3: script del <head> que adelanta los colores ----
+// Cada caso abre index.html en un iframe srcdoc (sin la CSP, igual que pruebasInstalarNativa) con dos
+// sondas: una al inicio del <head>, que cuenta errores, y otra al inicio del <body>, que anota los
+// colores antes de que corra el script principal.
+async function pruebasTemaInicial(){
+  const tick = ms => new Promise(r => setTimeout(r, ms));
+  const lsAntes = {};
+  for(let i = 0; i < localStorage.length; i++){ const k = localStorage.key(i); lsAntes[k] = localStorage.getItem(k); }
+  const foto = `(function(){ var r = document.documentElement, g = function(k){ return r.style.getPropertyValue(k).trim(); };
+    return [g('--bg'), g('--cream'), r.classList.contains('hc')].join(); })()`;
+  const html = (await fetch('index.html', { cache: 'no-store' }).then(x => x.text()))
+    .replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/, '')
+    .replace('<head>', () => '<head><base href="' + location.href + '"><script>window.__errores = 0; addEventListener("error", function(e){ if(e.message) window.__errores++; });<\/script>')
+    .replace(/<\/head>\s*<body>/, () => '</head><body><script>window.__antes = ' + foto + '; window.__extra = document.documentElement.style.getPropertyValue("--radius") + document.documentElement.style.color;<\/script>');
+  const abrir = async (config, tema) => {
+    const st = fixtureBase(); Object.assign(st.config, config);
+    localStorage.setItem('misfinanzas_data', JSON.stringify(st));
+    if(tema === null) localStorage.removeItem('telora_ui_tema'); else localStorage.setItem('telora_ui_tema', tema);
+    const f = document.createElement('iframe');
+    f.style.cssText = 'position:absolute; left:-10000px; top:0; width:375px; height:812px; border:0;';
+    f.srcdoc = html;
+    try{
+      await new Promise(res => {
+        f.addEventListener('load', async () => {
+          for(let n = 0; n < 250; n++){
+            try{ if(typeof f.contentWindow.aplicarPaleta === 'function' && f.contentWindow.document.readyState === 'complete') break; }catch(_){}
+            await tick(20);
+          }
+          res();
+        }, { once: true });
+        document.body.appendChild(f);
+      });
+      const w = f.contentWindow, fin = w.eval(foto);
+      let g = null; try{ g = JSON.parse(localStorage.getItem('telora_ui_tema')); }catch(_){}
+      return { antes: w.__antes, extra: w.__extra, fin, errores: w.__errores, guardado: !!(g && g.v) && [g.v['--bg'], g.v['--cream'], g.hc].join() === fin };
+    }finally{ f.remove(); }
+  };
+  try{
+    const out = {};
+    out.sinTema = await abrir({ paleta: 'indigo' }, null);
+    await abrir({ paleta: 'indigo', altoContraste: true }, null);          // deja la clave como la escribe la app
+    const temaHc = localStorage.getItem('telora_ui_tema');
+    out.indigoHc = await abrir({ paleta: 'indigo', altoContraste: true }, temaHc);
+    out.invalidos = [];
+    for(const t of ['{roto', 'null', '[]', '5', '{"v":null,"hc":"true"}', '{"v":{"--bg":"red","--cream":"url(https://x.cl/a)"},"hc":1}',
+      '{"v":{"--bg":"#12","--cream":123},"hc":null}', '{"v":{"color":"#ffffff","--Bg":"#ffffff","--radius":"4px"}}'])
+      out.invalidos.push(await abrir({ paleta: 'cafe' }, t));
+    out.parcial = await abrir({ paleta: 'cafe' }, '{"v":{"--bg":"#0F1119","--cream":"#ECEBF5;x"},"hc":false}');
+    out.sinPaleta = await abrir({}, temaHc);
+    out.nueva = await abrir({}, null);
+    return out;
   }finally{
     await restaurarLocalStorageSinRecargar(document.getElementById('appFrame').contentWindow, lsAntes);
   }

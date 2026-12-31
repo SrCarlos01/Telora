@@ -2,7 +2,7 @@
 <html lang="es" class="arrancando">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-oYoBZ4xjcs+iFLJx4VpYP6sgUw2ioAgNZW/JG9XoLTQ=' 'sha256-Cu9PXpfCdQfsKpB/p12sUIujlOHrnJTJPgpQHL/Snj0=' 'sha256-YcQCcM5K7oV0AsSYO+RFKOtrnVOvOgjvW8MSI7yWZww='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.googleusercontent.com; font-src 'self'; connect-src 'self' https://ekavuxaznjbvrzpxtslz.supabase.co wss://ekavuxaznjbvrzpxtslz.supabase.co; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-oYoBZ4xjcs+iFLJx4VpYP6sgUw2ioAgNZW/JG9XoLTQ=' 'sha256-BRK+3yAXb2dEidfY9J6ropGDT86EPes1CwVc3ZvCt5s=' 'sha256-aIl7gS5BSBnuamCa52szYK+vLt3Tq6re1YNR0W56SPw=' 'sha256-YcQCcM5K7oV0AsSYO+RFKOtrnVOvOgjvW8MSI7yWZww='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.googleusercontent.com; font-src 'self'; connect-src 'self' https://ekavuxaznjbvrzpxtslz.supabase.co wss://ekavuxaznjbvrzpxtslz.supabase.co; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-src 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script>
 /* Hotfix iOS H1: iOS/iPadOS amplía la página al enfocar un campo y, con el zoom de
@@ -17,6 +17,22 @@
   document.documentElement.classList.add('es-ios');
   var vp = document.querySelector('meta[name="viewport"]');
   if(vp) vp.setAttribute('content', 'width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover');
+})();
+</script>
+<script>
+/* Tanda B2: el CSS trae Café & Burdeos y la paleta elegida se aplica al final de la carga. Aquí
+   se adelantan sus colores (los guarda aplicarPaleta() en este dispositivo) para que el primer
+   pintado ya salga con ella. Solo variables con valor #RRGGBB; lo demás se ignora. */
+(function(){
+  try{
+    var t = JSON.parse(localStorage.getItem('telora_ui_tema'));
+    if(!t || typeof t !== 'object') return;
+    var raiz = document.documentElement, v = t.v || {};
+    Object.keys(v).forEach(function(k){
+      if(/^--[a-z0-9-]+$/.test(k) && typeof v[k] === 'string' && /^#[0-9a-f]{6}$/i.test(v[k])) raiz.style.setProperty(k, v[k]);
+    });
+    if(t.hc === true) raiz.classList.add('hc');
+  }catch(_){}
 })();
 </script>
 <title>Telora</title>
@@ -14275,6 +14291,18 @@ function aplicarPaleta(key){
   Object.entries(p.vars).forEach(([k,v])=> document.documentElement.style.setProperty(k, v));
   state.config.paleta = PALETAS[key] ? key : 'cafe';
   stackAltoContraste();   // el modo alto contraste se re-apila sobre la paleta recién aplicada
+  guardarTemaInicial(Object.keys(p.vars));
+}
+// Tanda B2: colores ya resueltos (paleta + alto contraste, que solo reescribe variables de la
+// paleta) para que el script del <head> los aplique antes del primer pintado. Es de este
+// dispositivo: no va en `state`, ni en el respaldo, ni en la nube.
+const CLAVE_TEMA_INICIAL = 'telora_ui_tema';
+function guardarTemaInicial(nombres){
+  try{
+    const raiz = document.documentElement, v = {};
+    nombres.forEach(k => { v[k] = raiz.style.getPropertyValue(k).trim(); });
+    localStorage.setItem(CLAVE_TEMA_INICIAL, JSON.stringify({ v, hc: raiz.classList.contains('hc') }));
+  }catch(_){}
 }
 
 /* ==================== ALTO CONTRASTE (accesibilidad) ==================== */
@@ -14339,6 +14367,12 @@ function renderPaletteRow(){
 }
 // Aplica la paleta guardada al arrancar (antes del primer render).
 if(state.config && state.config.paleta) aplicarPaleta(state.config.paleta);
+else{
+  // Sin paleta guardada pero con un tema de antes: el <head> ya lo pintó; se vuelve a Café.
+  let temaViejo = null;
+  try{ temaViejo = localStorage.getItem(CLAVE_TEMA_INICIAL); }catch(_){}
+  if(state.config && temaViejo !== null) aplicarPaleta('cafe');
+}
 
 /* ==================== TAMAÑO DE LETRA (accesibilidad) ==================== */
 // Igual patrón que la paleta: guarda la elección en state.config.fontScale y la
