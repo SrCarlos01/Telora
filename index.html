@@ -289,6 +289,27 @@ a.nb-ghost{text-decoration:none;}
   :root.letra-grande .brand .mark-img{width:28px; height:28px;}
   :root.letra-grande .notice-bar{flex-wrap:wrap;}
   :root.letra-grande .notice-bar-txt{flex-basis:100%;}
+
+  /* Historial: totales y buscador en su propia línea; en cada fila, el monto baja a una segunda
+     línea alineado con el nombre (52 px = ícono + separación; 92 px suma el botón de detalle). */
+  :root.letra-grande .hist-controls{flex-wrap:wrap;}
+  :root.letra-grande .hist-month-totals{flex:1 0 100%;}
+  :root.letra-grande .hist-month-totals .hmt-item{flex-shrink:0;}
+  :root.letra-grande .hist-search-bar{flex-wrap:wrap;}
+  :root.letra-grande .hist-search-input{flex:1 0 100%;}
+  :root.letra-grande .hist-kind-select{flex:1 1 0;}
+  :root.letra-grande #hList .list-item{flex-wrap:wrap; row-gap:4px;}
+  :root.letra-grande #hList .li-body{flex:1 1 0; min-width:calc(100% - 92px);}
+  :root.letra-grande #hList .li-expand{order:1;}
+  :root.letra-grande #hList .list-item > .li-amount,
+  :root.letra-grande #hList .list-item > .li-amount-wrap{
+    order:2; flex:1 0 100%; max-width:none; padding-left:52px; align-items:flex-start;
+  }
+
+  /* Metas: el monto baja bajo el nombre; el aire a la derecha es para el lápiz. */
+  :root.letra-grande .goal-card .debt-top{flex-wrap:wrap; row-gap:6px;}
+  :root.letra-grande .goal-card .debt-top-main{flex:1 0 100%; max-width:100%; padding-right:30px;}
+  :root.letra-grande .goal-card .debt-amt{padding-left:50px; margin-right:0; text-align:left;}
 }
 @media (max-width:340px){
   :root.letra-grande .brand .name{display:none;}

@@ -462,6 +462,78 @@ async function runTests(){
     assert(false, 'Tanda C · F4: excepción en la letra grande o las transiciones', e && e.stack || String(e));
   }
 
+  // Historial y Metas con letra «Muy grande»: montos de 8 cifras, filas de todos los tipos y dos metas.
+  const estadoC5 = () => {
+    const st = estadoC(88888888), dia = isoRel(0, 1);
+    st.expenses[0].nombre = 'Arriendo del departamento'; st.debts.forEach(x => { x.description = 'Notebook de trabajo'; });
+    st.expenses.push({ id:'c5r', date: dia, nombre:'Cuenta de la luz', amount: 88888888, category:'Cuentas y Servicios', method:'Débito', tipo:'Fijo', diaHasta: 28, debtId:null, cuentaId:'acc1' });
+    st.expenses.push({ id:'c5c', date: dia, nombre:'Refrigerador', amount: 88888888, category:'Varios', method:'Crédito', tipo:'Casual', debtId:'c5d', cuentaId:'acc1' });
+    st.debts.push({ id:'c5d', description:'Refrigerador', category:'Varios', purchaseDate: dia, numCuotas: 12, totalAmount: 88888888, manualPaidMonthKeys:[], manualUnpaidMonthKeys:[], cuentaId:'acc1' });
+    const aporte = id => [{ id, fecha: dia, monto: 88888888, tipo:'manual' }];
+    st.goals = [{ id:'c5g', name:'Viaje a la nieve con la familia', montoObjetivo: 98888888, fechaLimite:'', indefinida:false, goalEndMonthKey:null, aportes: aporte('c5a'), aporteAutomatico:null, cuentaId:'acc1' },
+      { id:'c5i', name:'Fondo de emergencia para la casa', montoObjetivo: 0, fechaLimite:'', indefinida:true, goalEndMonthKey:null, aportes: aporte('c5b'), aporteAutomatico:null, cuentaId:'acc1' }];
+    return st;
+  };
+  try{
+    const tot = [], cuerpos = [], metas = [];
+    for(const ancho of [360, 390]) await enMarcoC(ancho, '1.3', estadoC5(), d => {
+      win.switchScreen('historial');
+      for(const t of ['gastos', 'ingresos', 'todo']){
+        d.querySelector(`[data-htab="${t}"]`).click();
+        const vs = [...d.querySelectorAll('.hmt-v')].filter(x => x.offsetWidth);
+        tot.push({ ancho, t, n: vs.length, ok: vs.every(x => x.textContent.replace(/\D/g, '').length >= 8 && x.scrollWidth <= x.clientWidth), txt: vs.map(x => `${x.textContent} ${x.scrollWidth}/${x.clientWidth}`).join(' ') });
+        const filas = [...d.querySelectorAll('#hList .list-item')], c = d.getElementById('hList').getBoundingClientRect();
+        cuerpos.push({ ancho, t, n: filas.length, min: Math.min(...filas.map(f => f.querySelector('.li-body').offsetWidth)),
+          abajo: filas.every(f => { const m = f.querySelector(':scope > .li-amount, :scope > .li-amount-wrap').getBoundingClientRect(); return m.top >= f.querySelector('.li-body').getBoundingClientRect().bottom && m.right <= c.right; }) });
+      }
+      d.querySelector('[data-htab="gastos"]').click();
+      win.switchScreen('metas');
+      d.querySelectorAll('.goal-card').forEach(g => {
+        const r = q => { const x = d.createRange(); x.selectNodeContents(g.querySelector(q)); return x.getBoundingClientRect(); };
+        const a = r('.debt-title'), b = r('.debt-amt'), l = g.querySelector('.card-edit').getBoundingClientRect(), c = g.getBoundingClientRect();
+        const cruza = (x, y) => x.left < y.right && y.left < x.right && x.top < y.bottom && y.top < x.bottom;
+        metas.push({ ancho, id: g.dataset.goalcard, cruza: cruza(a, b) || cruza(a, l) || cruza(b, l), dentro: b.right <= c.right && a.right <= c.right, alto: a.height > 0 && b.height > 0 });
+      });
+    });
+    assert(tot.length === 6 && tot.every(x => x.ok && x.n === (x.t === 'todo' ? 2 : 1)), 'Tanda C · F5: con letra 1.3, a 360 y 390 px, los totales de 8 cifras del Historial se leen completos en Gastos, Ingresos y Todo', JSON.stringify(tot));
+    assert(cuerpos.every(x => x.n >= 1 && x.min >= 100 && x.abajo) && cuerpos.some(x => x.n >= 7), 'Tanda C · F5: el nombre de cada fila tiene al menos 100 px y el monto va debajo, dentro de la lista', JSON.stringify(cuerpos));
+    assert(metas.length === 4 && metas.every(x => x.alto && !x.cruza && x.dentro), 'Tanda C · F5: en Metas el nombre, el monto y el lápiz no se superponen, tampoco en una meta indefinida', JSON.stringify(metas));
+
+    // Borrado: se recorre la animación a mano; la fila de abajo sube sin saltos y termina donde queda al quitarla.
+    const reducido = win.prefersReducedMotion;
+    const borrado = await enMarcoC(360, '1.3', estadoC5(), async d => {
+      win.prefersReducedMotion = () => false;
+      try{
+        win.switchScreen('historial');
+        d.getAnimations().forEach(a => { try{ a.finish(); }catch(_){} });
+        const fila = [...d.querySelectorAll('#hList .list-item')].find(f => f.nextElementSibling && f.nextElementSibling.matches('.list-item')), sig = fila.nextElementSibling;
+        const dosLineas = fila.querySelector(':scope > .li-amount').getBoundingClientRect().top >= fila.querySelector('.li-body').getBoundingClientRect().bottom;
+        const h0 = fila.getBoundingClientRect().height, y0 = sig.getBoundingClientRect().top;
+        let veces = 0; win.fadeRow(fila, () => { veces++; });
+        const an = fila.getAnimations().find(a => a.effect.getTiming().duration === 240); an.pause();
+        const hs = [], ys = [];
+        for(let t = 0; t <= 240; t += 10){ an.currentTime = t; hs.push(fila.getBoundingClientRect().height); ys.push(sig.getBoundingClientRect().top); }
+        await new Promise(z => setTimeout(z, 500));
+        fila.remove(); return { dosLineas, h0, y0, hs, ys, yQuitada: sig.getBoundingClientRect().top, veces };
+      }finally{ win.prefersReducedMotion = reducido; }
+    });
+    const pasos = borrado.ys.slice(1).map((y, i) => borrado.ys[i] - y), total = borrado.y0 - borrado.yQuitada;
+    assert(borrado.dosLineas && Math.abs(borrado.hs[0] - borrado.h0) < 0.5 && Math.abs(borrado.ys[0] - borrado.y0) < 0.5 && borrado.hs.at(-1) < 0.5
+      && Math.abs(borrado.ys.at(-1) - borrado.yQuitada) < 0.5 && pasos.every(p => p >= -0.01 && p < total * 0.35) && borrado.veces === 1,
+      'Tanda C · F5: el borrado de una fila en dos líneas sigue siendo continuo', JSON.stringify({ ...borrado, pasoMayor: Math.max(...pasos), total }));
+
+    const igual = {};
+    for(const [ancho, esc] of [[360, '1'], [360, '1.15'], [1366, '1.3']]) igual[ancho + 'x' + esc] = await enMarcoC(ancho, esc, estadoC5(), d => {
+      win.switchScreen('historial');
+      const w = q => win.getComputedStyle(d.querySelector(q)).flexWrap;
+      return [w('#hList .list-item'), w('.hist-controls'), w('.hist-search-bar'), win.getComputedStyle(d.querySelector('#hList .li-expand')).order].join();
+    });
+    assert(Object.values(igual).every(x => x === 'nowrap,nowrap,nowrap,0'), 'Tanda C · F5: con escala 1 y 1.15, y en escritorio con 1.3, la fila del Historial conserva flex-wrap:nowrap', JSON.stringify(igual));
+  }catch(e){
+    iframe.style.cssText = 'display:none';
+    assert(false, 'Tanda C · F5: excepción en Historial o Metas con letra grande', e && e.stack || String(e));
+  }
+
   // ==================== A3 · Arranque sin cifras provisorias ni saltos ====================
   try{
     const raiz = win.document.documentElement;
