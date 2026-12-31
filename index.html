@@ -2436,6 +2436,23 @@ button:active{ transform:scale(0.93); }
   .hist-ir-hoy-host{left:calc(50% + 36px);}
   .toast-host{left:72px;}
 }
+
+/* ---------- ZONAS TÁCTILES DE 44 PX (Tanda B3) ----------
+   Un ::after vacío amplía lo que se puede tocar sin cambiar lo que se ve. Solo bajo 1024 px: en
+   escritorio, position:relative movería la barra superior y #btnExport ya usa su ::after.
+   :where() no suma especificidad: .card-edit y .insight-x conservan su position:absolute.
+   En .hist-cat-chip y .chip el carrusel recorta la zona a su alto. */
+@media (max-width:1023.98px){
+  :where(.icon-btn, #prevMonth, #nextMonth, .insight-x, .li-expand, .row-expand, .card-edit, #accountSelectBtn,
+    #rachaBadgeBtn, #rDondeLink, #alVerCambios, #alEntendido, #insightIrCuotasBtn, .hist-cat-chip,
+    #tgHistorialDetalle, #tgResumenDetalle, #tgMetas, #sheetGasto .chip, #sheetIngreso .chip){position:relative;}
+  :where(.icon-btn, #prevMonth, #nextMonth, .insight-x, .li-expand, .row-expand, .card-edit, #accountSelectBtn,
+    #rachaBadgeBtn, #rDondeLink, #alVerCambios, #alEntendido, #insightIrCuotasBtn, .hist-cat-chip,
+    #tgHistorialDetalle, #tgResumenDetalle, #tgMetas, #sheetGasto .chip, #sheetIngreso .chip)::after{
+    content:""; position:absolute; top:50%; left:50%; transform:translate(-50%,-50%);
+    width:max(100%, 44px); height:max(100%, 44px);
+  }
+}
 </style>
 </head>
 <body>

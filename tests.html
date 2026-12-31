@@ -235,6 +235,47 @@ async function runTests(){
       'Tanda F: chips de monto con anillo de foco dorado (:focus-visible, 2px, hacia adentro)', regla ? regla.cssText : 'sin regla');
   }
 
+  // ==================== B3 · F2: zonas táctiles de 44 px ====================
+  // A 390 px, un toque a 20 px del centro (el dibujo mide 24–34 px) tiene que caer en el control.
+  try{
+    const d = win.document;
+    const st = fixtureBase();
+    for(let i = 0; i < 6; i++) st.expenses.push({ id:'z' + i, date: isoRel(0, 1 + i), nombre:'Gasto ' + i, amount: 1000 + i, category:'Comida', method:'Efectivo', description:'nota', tipo:'Casual', debtId:null, cuentaId:'acc1' });
+    d.querySelectorAll('.sheet-overlay.open').forEach(el => win.dismissSheet(el));
+    iframe.style.cssText = 'position:absolute; left:0; top:0; width:390px; height:844px; border:0;'; void win.innerWidth; win.syncDeskLayout();
+    const pantallaAntes = win.eval('currentScreen');
+    let r;
+    try{
+      setState(win, st); resetCaches(win); win.eval(`currentDate = new Date(${mesRel(0, 1).getTime()});`);
+      win.switchScreen('historial');
+      const cae = (el, dx, dy) => { const b = el.getBoundingClientRect(), h = d.elementFromPoint(b.left + b.width / 2 + dx, b.top + b.height / 2 + dy); return !!h && el.contains(h); };
+      const cruz = el => [[-20, 0], [20, 0], [0, -20], [0, 20]].every(([x, y]) => cae(el, x, y));
+      win.scrollTo(0, 0);
+      r = { prev: cruz(d.getElementById('prevMonth')), next: cruz(d.getElementById('nextMonth')), config: cruz(d.getElementById('btnConfig')) };
+      const filas = [...d.querySelectorAll('#hList .list-item')], exp = filas[2].querySelector('.li-expand');
+      filas[2].scrollIntoView({ block: 'center' });
+      r.filas = filas.length; r.expand = cruz(exp); r.visible = exp.getBoundingClientRect().width;
+      // La zona (22 px desde el centro) queda dentro de su fila, y el borde de cada vecina es de la vecina.
+      const b = exp.getBoundingClientRect(), x = b.left + b.width / 2, cy = b.top + b.height / 2, f = filas[2].getBoundingClientRect();
+      r.dentro = cy - 22 >= f.top && cy + 22 <= f.bottom;
+      r.vecinas = [filas[1], filas[3]].map((v, i) => { const vb = v.getBoundingClientRect(), h = d.elementFromPoint(x, i ? vb.top + 2 : vb.bottom - 2); return !!h && v.contains(h); });
+    }finally{
+      win.switchScreen(pantallaAntes); iframe.style.cssText = 'display:none'; win.syncDeskLayout();
+    }
+    assert(r.prev && r.next && r.config, 'B3 · F2: a 390 px, un toque a 20 px del centro de las flechas de mes y de Configuración llega a ese control', JSON.stringify(r));
+    assert(r.filas === 6 && r.expand && r.visible < 30, 'B3 · F2: un toque a 20 px del centro de .li-expand la alcanza, y su tamaño visible no cambia', JSON.stringify(r));
+    assert(r.dentro && r.vecinas.join() === 'true,true', 'B3 · F2: la zona de .li-expand no invade la fila vecina', JSON.stringify(r));
+    // Escritorio: sin la zona ni position:relative (moverían la barra superior).
+    iframe.style.cssText = 'position:absolute; left:0; top:0; width:1366px; height:768px; border:0;'; void win.innerWidth; win.syncDeskLayout();
+    let e;
+    try{ const b = d.getElementById('btnConfig'); e = [win.getComputedStyle(b).position, win.getComputedStyle(b, '::after').content, win.getComputedStyle(d.getElementById('btnExport'), '::after').content]; }
+    finally{ iframe.style.cssText = 'display:none'; win.syncDeskLayout(); }
+    assert(e.join('|') === 'static|none|"Exportar"', 'B3 · F2: a 1366 px la barra superior queda como estaba (sin zona táctil; Exportar conserva su rótulo)', JSON.stringify(e));
+  }catch(e){
+    iframe.style.cssText = 'display:none';
+    assert(false, 'B3 · F2: excepción en las zonas táctiles', e && e.stack || String(e));
+  }
+
   // ==================== A3 · Arranque sin cifras provisorias ni saltos ====================
   try{
     const raiz = win.document.documentElement;
