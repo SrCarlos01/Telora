@@ -415,9 +415,9 @@ a.nb-ghost{text-decoration:none;}
 :root.hc .bx-tag{border-color:#fff;}
 /* Tanda AC · pto g: "Cuotas pendientes" (estado de alerta, no bx-cerrado) con más peso
    visual que el resto de la tarjeta — es la única cifra que NO está descontada del
-   Disponible. var(--danger) sigue la paleta activa + su redefinición en alto contraste,
-   sin variable nueva. El formato atenuado de mes CERRADO (Tanda R3, arriba) no se toca. */
-#rDisponiblePendRow:not(.bx-cerrado) .bx-v.neg{color:var(--danger-text); font-weight:800; font-size:16px;}
+   Disponible. La píldora usa var(--danger) (paleta activa + alto contraste); la cifra, el tono
+   fijo de .amount.neg: --danger-text no contrastaba sobre el burdeos (Tanda C). El formato atenuado de mes CERRADO (Tanda R3, arriba) no se toca. */
+#rDisponiblePendRow:not(.bx-cerrado) .bx-v.neg{color:#F3D3CE; font-weight:800; font-size:16px;}
 #rDisponiblePendRow:not(.bx-cerrado) .bx-tag{background:var(--danger); color:var(--on-danger); border-color:var(--danger); font-weight:700;}
 :root.hc #rDisponiblePendRow:not(.bx-cerrado) .bx-v.neg{color:#fff;}
 /* Tanda R3 — en meses CERRADOS "Cuotas pendientes" es una nota informativa atenuada:

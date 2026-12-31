@@ -368,6 +368,21 @@ async function runTests(){
     assert(false, 'Tanda C · F1: excepción en la dona o la tarjeta', e && e.stack || String(e));
   }
 
+  try{
+    const leer = hc => enMarcoC(390, '1', estadoC(8888888), d => {
+      const raiz = d.documentElement, antes = raiz.classList.contains('hc');
+      raiz.classList.toggle('hc', hc);
+      try{ return { cifra: win.getComputedStyle(d.getElementById('rDisponiblePend')).color, visible: d.getElementById('rDisponiblePend').offsetWidth > 0, tag: d.querySelector('#rDisponiblePendRow .bx-tag').textContent }; }
+      finally{ raiz.classList.toggle('hc', antes); }
+    });
+    const n = await leer(false), hc = await leer(true);
+    assert(n.visible && n.cifra === 'rgb(243, 211, 206)' && hc.cifra === 'rgb(255, 255, 255)' && n.tag === 'No descontado',
+      'Tanda C · F2: la cifra de cuotas pendientes es #F3D3CE y, con alto contraste, blanca', JSON.stringify({ n, hc }));
+  }catch(e){
+    iframe.style.cssText = 'display:none';
+    assert(false, 'Tanda C · F2: excepción en el contraste', e && e.stack || String(e));
+  }
+
   // ==================== A3 · Arranque sin cifras provisorias ni saltos ====================
   try{
     const raiz = win.document.documentElement;
