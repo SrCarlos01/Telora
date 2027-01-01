@@ -7220,6 +7220,18 @@ async function runTests(){
       'B2 · F3: configuración sin paleta con un tema antiguo termina en Café (y la clave también); una instalación nueva no la crea',
       JSON.stringify(te && (te.error || { sinPaleta: te.sinPaleta, nueva: te.nueva })));
 
+    // Tanda C · F7: meta cumplida durante la carga, antes de que exista el script de la cuenta.
+    const ma = await correr(pruebasMetaArranque);
+    const maJson = JSON.stringify(ma && (ma.error || ma));
+    assert(ma && !ma.error && ma.una.sinMarca && !ma.una.aviso && ma.una.memoria.join() === ma.hoy && ma.una.guardado.join() === ma.hoy,
+      'Tanda C · F7: una meta que se cumple al abrir la app no muestra «No se pudo guardar» y su fechaCumplida queda en memoria y en localStorage', maJson);
+    assert(ma && !ma.error && !ma.dos.aviso && ma.dos.memoria.join() === [ma.hoy, ma.hoy].join() && ma.dos.guardado.join() === [ma.hoy, ma.hoy].join(),
+      'Tanda C · F7: dos metas que se cumplen en la misma apertura quedan las dos con fechaCumplida', maJson);
+    assert(ma && !ma.error && ma.falla.lanzados > 0 && ma.falla.aviso && /lleno/.test(ma.falla.texto) && ma.falla.memoria.join() === '' && ma.falla.guardado.join() === '',
+      'Tanda C · F7: un fallo real de setItem durante la carga sigue mostrando el aviso y revierte la memoria', maJson);
+    assert(ma && !ma.error && ma.nube.antes.join() === ',' && ma.nube.trasCarga.join() === ',' && ma.nube.despues.join() === [ma.hoy, ma.hoy].join() && ma.nube.choques === 0,
+      'Tanda C · F7: lo guardado durante la carga sube a la nube al activarse la escritura continua', maJson);
+
     // B3 · F1: «atrás» por niveles.
     const na = await correr(pruebasAtras);
     const naOk = (cond, label, dato) => {
@@ -8089,6 +8101,91 @@ async function pruebasTemaInicial(){
     out.nueva = await abrir({}, null);
     return out;
   }finally{
+    await restaurarLocalStorageSinRecargar(document.getElementById('appFrame').contentWindow, lsAntes);
+  }
+}
+
+// ---- Tanda C · F7: meta que se cumple al abrir ----
+// Cargas reales de index.html sin la marca misfinanzas_metasCheckMk, que es lo que hace correr el
+// barrido de metas. Usan el reloj real: el de las pruebas se instala después de cargar.
+async function pruebasMetaArranque(){
+  const U = 'u-c7-meta', D = 'dev-c7-meta', MARCA = 'misfinanzas_metasCheckMk';
+  const tick = ms => new Promise(r => setTimeout(r, ms));
+  const lsAntes = {};
+  for(let i = 0; i < localStorage.length; i++){ const k = localStorage.key(i); lsAntes[k] = localStorage.getItem(k); }
+  const ahora = new Date(), iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const estado = n => {
+    const st = fixtureBase();
+    for(let i = 0; i < n; i++) st.goals.push({ id:'c7g' + i, name:'Meta ' + i, montoObjetivo: 1000, fechaLimite:'', indefinida:false, fechaCreacion:'2026-01-01', goalEndMonthKey:null,
+      fechaCumplida:null, _ultimoDoneVisto:false, aportes:[{ id:'c7a' + i, fecha:'2026-01-02', monto: 5000, tipo:'manual' }], aporteAutomatico:null, cuentaId:'acc1' });
+    return st;
+  };
+  const marcos = [];
+  const esperar = f => new Promise(res => f.addEventListener('load', async () => {
+    for(let n = 0; n < 250; n++){
+      try{ if(typeof f.contentWindow.procesarCambiosSync === 'function' && f.contentWindow.document.readyState === 'complete') break; }catch(_){}
+      await tick(20);
+    }
+    setTimeout(res, 50);
+  }, { once: true }));
+  const abrir = async html => {
+    const f = document.createElement('iframe');
+    f.style.cssText = 'position:absolute; left:-10000px; top:0; width:390px; height:844px; border:0;';
+    if(html) f.srcdoc = html; else f.src = 'index.html';
+    const p = esperar(f); document.body.appendChild(f); marcos.push(f); await p; return f;
+  };
+  const fechas = st => st.goals.map(g => g.fechaCumplida || '');
+  const leer = w => ({ aviso: w.document.getElementById('dlgSaveError').classList.contains('open'), texto: w.document.getElementById('saveErrBody').textContent,
+    memoria: fechas(w.eval('state')), guardado: fechas(JSON.parse(localStorage.getItem('misfinanzas_data'))) });
+  const out = { hoy: iso(ahora) };
+  try{
+    for(const [clave, n] of [['una', 1], ['dos', 2]]){
+      localStorage.setItem('misfinanzas_data', JSON.stringify(estado(n))); localStorage.removeItem(MARCA);
+      const sinMarca = localStorage.getItem(MARCA) === null;
+      const f = await abrir(); out[clave] = { sinMarca, ...leer(f.contentWindow) }; f.remove();
+    }
+
+    // Fallo real: setItem lanza desde antes del primer script (srcdoc sin la CSP, como pruebasTemaInicial).
+    localStorage.setItem('misfinanzas_data', JSON.stringify(estado(1))); localStorage.removeItem(MARCA);
+    const falla = () => { const orig = Storage.prototype.setItem; window.__lanzados = 0;
+      Storage.prototype.setItem = function(k, v){ if(k === 'misfinanzas_data'){ window.__lanzados++; throw new DOMException('lleno', 'QuotaExceededError'); } return orig.call(this, k, v); }; };
+    const html = (await fetch('index.html', { cache: 'no-store' }).then(x => x.text())).replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/, '')
+      .replace('<head>', () => '<head><base href="' + location.href + '"><script>(' + falla.toString() + ')();<\/script>');
+    const fF = await abrir(html); out.falla = { lanzados: fF.contentWindow.__lanzados, ...leer(fF.contentWindow) }; fF.remove();
+
+    // Nube: 1ª carga con la marca puesta (sin barrido) y ya sincronizada; 2ª sin la marca: cumple las
+    // dos metas antes de que exista la sincronización. activarEscrituraContinua() es la real.
+    const srv = servidorSyncFalso(U), enNube = () => ['c7g0', 'c7g1'].map(id => (srv.filas.goals[id] || {}).fecha_cumplida || '');
+    const instalar = w => {
+      w.__supaFalso = { auth: { getSession: async () => ({ data: { session: { user: { id: U } } } }) }, removeChannel(){} };
+      w.eval('supa = window.__supaFalso;');
+      w.leerDuenoConfirmado = () => U; w.esPestanaLiderSync = () => true; w.multiActiva = () => true; w.showToast = () => {};
+      Object.defineProperty(w.navigator, 'onLine', { configurable: true, get: () => true });
+      const tr = w.eval('syncTransporte');
+      tr.leerEscritor = async () => ({ existe: true, escritor: 'multi:v2' });
+      tr.aplicarLote = (dev, ops) => srv.lote('A', dev, ops); tr.aplicarConfig = (dev, rev, fila) => srv.config('A', dev, rev, fila);
+      tr.cambiosDesde = c => srv.desde(c); tr.lecturaCompleta = () => srv.completa();
+      tr.upsert = async () => ({ error: null, status: 201 }); tr.borrar = tr.upsert;
+    };
+    const activar = async w => {
+      await w.activarEscrituraContinua(U, D);
+      for(let n = 0, libres = 0; n < 200 && libres < 3; n++){ await tick(20); libres = w.eval('syncProcesando || syncVaciando || syncTimerDiff !== null') ? 0 : libres + 1; }
+    };
+    localStorage.setItem('misfinanzas_data', JSON.stringify(estado(2))); localStorage.setItem(MARCA, String(mk(ahora)));
+    const f = await abrir(); let w = f.contentWindow;
+    const snap = w.construirSnapshot(w.eval('state'), U, D);
+    Object.keys(snap).filter(t => t !== 'config_dispositivo').forEach(t => Object.keys(snap[t]).forEach(k =>
+      srv.sembrar(t, k, { ...JSON.parse(snap[t][k]), ...(t === 'config_compartida' ? { dispositivo_escritor: 'multi:v2' } : {}) })));
+    instalar(w); await activar(w);
+    out.nube = { antes: enNube() };
+    localStorage.removeItem(MARCA);
+    const p = esperar(f); w.location.reload(); await p; w = f.contentWindow;
+    out.nube.trasCarga = enNube(); out.nube.local = leer(w).guardado;
+    instalar(w); await activar(w);
+    out.nube.despues = enNube(); out.nube.choques = (w.eval('syncAlmacen').leerChoques ? w.eval('syncAlmacen').leerChoques(U) || [] : []).length;
+    return out;
+  }finally{
+    marcos.forEach(x => x.remove());
     await restaurarLocalStorageSinRecargar(document.getElementById('appFrame').contentWindow, lsAntes);
   }
 }

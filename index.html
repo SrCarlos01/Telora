@@ -2,7 +2,7 @@
 <html lang="es" class="arrancando">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-oYoBZ4xjcs+iFLJx4VpYP6sgUw2ioAgNZW/JG9XoLTQ=' 'sha256-BRK+3yAXb2dEidfY9J6ropGDT86EPes1CwVc3ZvCt5s=' 'sha256-0Dvuqv3ZqRASGTCGEWXhfPP5oItuwh7fpCoywC3GFgc=' 'sha256-YcQCcM5K7oV0AsSYO+RFKOtrnVOvOgjvW8MSI7yWZww='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.googleusercontent.com; font-src 'self'; connect-src 'self' https://ekavuxaznjbvrzpxtslz.supabase.co wss://ekavuxaznjbvrzpxtslz.supabase.co; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-oYoBZ4xjcs+iFLJx4VpYP6sgUw2ioAgNZW/JG9XoLTQ=' 'sha256-BRK+3yAXb2dEidfY9J6ropGDT86EPes1CwVc3ZvCt5s=' 'sha256-EffOsRhei3dDfjUlc9T32HL/+sb8KwNX1eQQPw+41RU=' 'sha256-YcQCcM5K7oV0AsSYO+RFKOtrnVOvOgjvW8MSI7yWZww='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.googleusercontent.com; font-src 'self'; connect-src 'self' https://ekavuxaznjbvrzpxtslz.supabase.co wss://ekavuxaznjbvrzpxtslz.supabase.co; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-src 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script>
 /* Hotfix iOS H1: iOS/iPadOS amplía la página al enfocar un campo y, con el zoom de
@@ -4438,7 +4438,10 @@ function saveState(){
     if(r === 'rechazado'){ recargarPorOtraPestana(true); return false; }
     if(r === 'carrera'){ console.warn('[Pestañas] carrera: otra pestaña guardó en el mismo instante; se relee el estado.'); recargarPorOtraPestana(true); return false; }
     __lastGoodStateJSON = json;
-    alGuardarEstadoSync();   // Tanda 4a: escritura continua a la nube (activa desde 4ef6696; solo actúa en el dispositivo escritor)
+    // Durante la carga puede no existir aún (está en el <script> de Cuenta de usuario): su
+    // ReferenceError pasaba por un fallo de almacenamiento. Lo guardado entonces sube igual: lo
+    // recoge el diff de procesarCambiosSync() al activarse la escritura continua.
+    if(typeof alGuardarEstadoSync === 'function') alGuardarEstadoSync();   // Tanda 4a: escritura continua a la nube (activa desde 4ef6696; solo actúa en el dispositivo escritor)
     return true;
   }catch(e){
     // Revertir la mutación en memoria: la app no debe mostrar datos que no se guardaron.
@@ -4462,7 +4465,7 @@ function saveStateQuiet(){
     if(r === 'rechazado'){ recargarPorOtraPestana(false); return false; }
     if(r === 'carrera'){ console.warn('[Pestañas] carrera: otra pestaña guardó en el mismo instante; se relee el estado.'); recargarPorOtraPestana(false); return false; }
     __lastGoodStateJSON = json;
-    alGuardarEstadoSync();   // Tanda 4a: ídem saveState()
+    if(typeof alGuardarEstadoSync === 'function') alGuardarEstadoSync();   // Tanda 4a: ídem saveState()
     return true;
   }catch(_){ return false; }
 }
