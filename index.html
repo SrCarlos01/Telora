@@ -309,7 +309,7 @@ a.nb-ghost{text-decoration:none;}
   /* Metas: el monto baja bajo el nombre; el aire a la derecha es para el lápiz. */
   :root.letra-grande .goal-card .debt-top{flex-wrap:wrap; row-gap:6px;}
   :root.letra-grande .goal-card .debt-top-main{flex:1 0 100%; max-width:100%; padding-right:30px;}
-  :root.letra-grande .goal-card .debt-amt{padding-left:50px; margin-right:0; text-align:left;}
+  :root.letra-grande .goal-card .debt-amt{padding-left:50px; margin-left:0; margin-right:0; text-align:left;}
 }
 @media (max-width:340px){
   :root.letra-grande .brand .name{display:none;}
@@ -696,12 +696,16 @@ a.nb-ghost{text-decoration:none;}
   border:1.5px solid var(--li-accent, var(--gold-dim));
   display:flex; align-items:center; justify-content:center; color:var(--li-accent, var(--gold)); font-size:18px; flex-shrink:0;
 }
-.debt-top{display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:10px;}
-.debt-top-main{display:flex; align-items:flex-start; gap:10px; min-width:0; flex:1 1 auto;}
+/* Tanda C: la base min-content (ícono + palabra más larga del nombre) decide si el monto cabe al
+   lado; si no, baja de línea y queda a la derecha. min-width:0 deja partir una palabra que no cabe
+   ni sola: por eso .debt-title usa break-word y no anywhere, que achicaría el min-content. */
+.debt-top{display:flex; flex-wrap:wrap; gap:4px 8px; justify-content:space-between; align-items:flex-start; margin-bottom:10px;}
+.debt-top-main{display:flex; align-items:flex-start; gap:10px; min-width:0; flex:1 1 min-content;}
 .debt-top-body{min-width:0;}
-.debt-title{font-size:16px; font-weight:500; color:var(--cream); margin:0 0 3px;}
+.debt-title{font-size:16px; font-weight:500; color:var(--cream); margin:0 0 3px; overflow-wrap:break-word;}
 .debt-cat{font-size:13px; color:var(--gold-dim); margin:0;}
 .debt-amt{font-size:16.5px; font-weight:600; color:var(--cream); text-align:right; white-space:nowrap; flex-shrink:0;}
+.debt-top .debt-amt{margin-left:auto;}
 .debt-amt small{display:block; font-size:11.5px; color:var(--cream-dim); font-weight:400;}
 .progress-track{
   height:7px; background:var(--surface-3); border-radius:6px; overflow:hidden; margin-bottom:8px;

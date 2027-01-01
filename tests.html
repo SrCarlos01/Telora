@@ -534,6 +534,40 @@ async function runTests(){
     assert(false, 'Tanda C · F5: excepción en Historial o Metas con letra grande', e && e.stack || String(e));
   }
 
+  // Nombre y monto de una tarjeta de Cuotas o Metas: nunca uno sobre otro, con cualquier letra.
+  try{
+    const estadoC6 = casos => {
+      const st = fixtureBase(), dia = isoRel(0, 1);
+      casos.forEach(([n, m], i) => {
+        st.debts.push({ id:'c6d' + i, description: n, category:'Salud', purchaseDate: isoRel(-1, 5), numCuotas: 12, totalAmount: m * 12, manualPaidMonthKeys:[], manualUnpaidMonthKeys:[], cuentaId:'acc1' });
+        st.goals.push({ id:'c6g' + i, name: n, montoObjetivo: m, fechaLimite:'', indefinida:false, goalEndMonthKey:null, aportes:[{ id:'c6a' + i, fecha: dia, monto: 1, tipo:'manual' }], aporteAutomatico:null, cuentaId:'acc1' });
+      });
+      return st;
+    };
+    const medirC6 = d => ['cuotas', 'metas'].flatMap(p => {
+      win.switchScreen(p);
+      return [...d.querySelectorAll(p === 'cuotas' ? '#cList .debt-card' : '.goal-card')].map(t => {
+        const rects = q => { const x = d.createRange(); x.selectNodeContents(t.querySelector(q)); return [...x.getClientRects()].filter(b => b.width); };
+        const n = rects('.debt-title'), m = rects('.debt-amt'), c = t.getBoundingClientRect();
+        return { p, txt: t.querySelector('.debt-title').textContent.slice(0, 12) + ' ' + t.querySelector('.debt-amt').firstChild.textContent, lineas: new Set(n.map(b => Math.round(b.top))).size,
+          cruza: n.some(a => m.some(b => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom)),
+          dentro: n.length > 0 && m.length > 0 && [...n, ...m].every(b => b.left >= c.left && b.right <= c.right), alLado: m[0].top < n[0].bottom };
+      });
+    });
+    const casos = [['Supermercado', 88888], ['Supermercado', 88888888], ['Tratamiento dental completo', 8888888], ['M'.repeat(5) + 'abcde'.repeat(7), 8888888]];
+    const mal = []; let n = 0;
+    for(const ancho of [320, 360, 390]) for(const esc of ['1', '1.15', '1.3']){
+      const r = await enMarcoC(ancho, esc, estadoC6(casos), medirC6); n += r.length;
+      r.filter(x => x.cruza || !x.dentro).forEach(x => mal.push({ ancho, esc, ...x }));
+    }
+    assert(casos[3][0].length === 40 && n === 72 && mal.length === 0, 'Tanda C · F6: en Cuotas y Metas, a 320, 360 y 390 px y con las tres letras, el nombre no se superpone al monto ni sale de la tarjeta', `${n} tarjetas · mal: ${JSON.stringify(mal)}`);
+    const corta = await enMarcoC(390, '1', estadoC6([['Notebook', 899990]]), medirC6);
+    assert(corta.length === 2 && corta.every(x => x.lineas === 1 && x.alLado && !x.cruza), 'Tanda C · F6: «Notebook» con $899.990 a 390 px y letra 1 sigue en una sola línea', JSON.stringify(corta));
+  }catch(e){
+    iframe.style.cssText = 'display:none';
+    assert(false, 'Tanda C · F6: excepción en el nombre y el monto', e && e.stack || String(e));
+  }
+
   // ==================== A3 · Arranque sin cifras provisorias ni saltos ====================
   try{
     const raiz = win.document.documentElement;
